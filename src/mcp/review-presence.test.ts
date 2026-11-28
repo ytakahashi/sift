@@ -47,6 +47,13 @@ describe('review presence connection', () => {
       expect(sharedConnection).toEqual(connection);
       await expect(presence.connect(49321, 'repo')).resolves.toEqual(connection);
       expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
     } finally {
       presence.close();
     }
