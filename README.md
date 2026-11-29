@@ -114,8 +114,7 @@ Start the local Sift server and print its URL, without opening any specific repo
 Start a stdio MCP server that exposes Sift Notes to an AI agent. This command is intended to be
 launched by an MCP host rather than run directly in a terminal.
 
-Configure your MCP host with `sift` as the command and pass the repository if needed. The exact
-configuration format depends on the host, but the example commands are below:
+The example configurations are below:
 
 [Codex CLI](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
@@ -127,11 +126,23 @@ $ codex mcp add sift -- sift mcp
 
 ```sh
 $ claude mcp add --transport stdio sift -- sift mcp
-## OR
-$ claude mcp add --transport stdio sift-my-project -- sift mcp --repo /absolute/path/to/my-project
 ```
 
-The `--repo` option defaults to the MCP process's startup working directory.
+[Google Antigravity](https://antigravity.google/docs/mcp/)
+
+Add following settins to `~/.gemini/config/mcp_config.json` (global) or
+`<workspace>/.agents/mcp_config.json` (for a specific workspace).
+
+```json
+{
+  "mcpServers": {
+    "sift": {
+      "command": "sift",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 Notes and operational details:
 
@@ -157,14 +168,15 @@ Example requests after the MCP server is connected:
 - _"Check Sift Notes using Sift MCP and address the review comments for this repository."_
 - _"Review the local diff and record each finding as a Sift Note via Sift MCP."_
 
-With [MCP skills](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) enabled in Claude
-Code v2.1.331 or later, register the server as `sift` and run one command per session.
+With [MCP skills](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) enabled (e.g.,
+Claude Code v2.1.331 or later), following commands are available.
 
-- `/sift:review` starts a review and follows up on the implementer's replies.
-- `/sift:respond` waits for a review and submits replies to its open threads.
+- [`/sift:review`](src/mcp/skills/review/SKILL.md) starts a review and follows up on the
+  implementer's replies.
+- [`/sift:respond`](src/mcp/skills/respond/SKILL.md) waits for a review and submits replies to its
+  open threads.
 
-In Codex, ask in plain language to start a Sift review or to wait for and respond to one using the
-Sift MCP tools.
+Otherwise, ask in plain language to use the Sift MCP tools.
 
 ## Development
 
