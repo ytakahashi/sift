@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { SIFT_HEALTH_CAPABILITIES, SIFT_HEALTH_PRODUCT } from './contract/health-contract';
 import { InMemoryNotesStore } from './infrastructure/notes/in-memory-notes-store';
+import { createCsrfGuard } from './routes/csrf-guard';
 import { createNotesRoutes } from './routes/notes';
 
 const repository = { id: 'repo', name: 'repo', path: '/repo' };
@@ -55,6 +56,7 @@ describe('MCP review presence over HTTP and stdio', () => {
         return result;
       });
       const app = new Hono();
+      app.use('/api/*', createCsrfGuard());
       app.get('/api/health', (c) =>
         c.json({
           product: SIFT_HEALTH_PRODUCT,

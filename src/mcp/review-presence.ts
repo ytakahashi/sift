@@ -67,7 +67,12 @@ async function openConnection(
   try {
     const response = await fetchImpl(url, {
       method: 'POST',
-      headers: { [REVIEW_PARTICIPANT_HEADER]: participantId },
+      headers: {
+        // Satisfy the server CSRF guard, which requires application/json on all POST requests.
+        'Content-Type': 'application/json',
+        [REVIEW_PARTICIPANT_HEADER]: participantId,
+      },
+      body: '{}',
       signal: controller.signal,
     });
     if (response.status !== 200) {
