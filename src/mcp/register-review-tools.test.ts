@@ -269,8 +269,8 @@ describe('registerReviewTools', () => {
   });
 
   it.each([
-    { fullPolls: 13, gapMs: 0, remainingMs: 15_000 },
-    { fullPolls: 12, gapMs: 59_000, remainingMs: 1_000 },
+    { fullPolls: 39, gapMs: 0, remainingMs: 45_000 },
+    { fullPolls: 38, gapMs: 59_000, remainingMs: 31_000 },
   ])(
     'honors the existing deadline after a $gapMs ms gap',
     async ({ fullPolls, gapMs, remainingMs }) => {
@@ -321,7 +321,7 @@ describe('registerReviewTools', () => {
       const checkTurn = (): Promise<CallToolResult> =>
         tools.get('wait_for_turn')!({ role: 'implementer' });
       await checkTurn();
-      vi.advanceTimersByTime(10 * 60_000 + 1);
+      vi.advanceTimersByTime(30 * 60_000 + 1);
 
       // When
       const resumed = await checkTurn();

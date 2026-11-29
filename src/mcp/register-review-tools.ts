@@ -53,7 +53,7 @@ function clientName(server: McpServer, ctx: ServerContext): string | undefined {
   return info.success ? info.data.name : server.server.getClientVersion()?.name;
 }
 
-const REVIEW_WAIT_LIMIT_MS = 10 * 60_000;
+const REVIEW_WAIT_LIMIT_MS = 30 * 60_000;
 const REVIEW_WAIT_RESTART_GAP_MS = REVIEW_POLL_LIMIT_MS + 15_000;
 
 type WaitingTurn = { waitingFor: ReviewRole; reviewId?: string; round?: number };
@@ -264,7 +264,7 @@ export function registerReviewTools(
         roleProgress.wait = undefined;
         return successResult(
           { status: 'timeout' },
-          'The review wait reached 10 minutes. Stop and tell the user the current situation.',
+          'The review wait reached 30 minutes. Stop and tell the user the current situation.',
         );
       }
       roleProgress.wait = { deadline, lastReturnedAt: returnedAt };
