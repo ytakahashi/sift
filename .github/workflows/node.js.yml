@@ -27,7 +27,7 @@ jobs:
           - node-version-file: package.json
             install-flags: --frozen-lockfile
           # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
-          - node-version: 22.x
+          - node-version: 24.x
             install-flags: --no-frozen-lockfile
             runtime-on-fail: ignore
 

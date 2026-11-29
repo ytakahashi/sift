@@ -56,7 +56,7 @@ The command-line tool runs Sift in your browser and provides terminal and MCP in
 
 Requirements:
 
-- Node.js >= 22.12.0
+- Node.js >= 24
 - Git
 - macOS, Linux, or Windows
 
