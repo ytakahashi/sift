@@ -139,7 +139,9 @@ describe('MCP review presence over HTTP and stdio', () => {
         await expect(waiting).resolves.toMatchObject({
           structuredContent: { status: 'peer-gone' },
         });
-        await expect(store.getReview(repository.id)).resolves.toMatchObject({ state: 'peer-gone' });
+        await expect(store.getVisibleReview(repository.id)).resolves.toMatchObject({
+          state: 'peer-gone',
+        });
       } finally {
         await Promise.allSettled([reviewer.client.close(), implementer.client.close()]);
         http.close();

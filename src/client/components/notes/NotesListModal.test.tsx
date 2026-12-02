@@ -53,6 +53,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={notes}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -79,6 +80,7 @@ describe('NotesListModal', () => {
         }}
         notes={[]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => false}
@@ -91,6 +93,35 @@ describe('NotesListModal', () => {
     expect(screen.getByRole('status').textContent).toBe(
       'Review · Round 2 · Last verdict: Changes requested · Awaiting response',
     );
+    expect(screen.queryByRole('button', { name: 'Dismiss review status' })).toBeNull();
+    expect(screen.getByText('No notes yet.')).toBeDefined();
+  });
+
+  it('dismisses a finished review status and returns focus to the close button', () => {
+    // Given: a completed review with no notes
+    const props = {
+      review: { reviewId: 'r1', round: 1, verdict: 'approve', state: 'approved' },
+      notes: [],
+      onClose: vi.fn(),
+      onDismissReviewStatus: vi.fn(),
+      onDeleteNote: vi.fn(),
+      onDeleteStaleNotes: vi.fn(),
+      canSelectLocation: () => false,
+      onAddNote: vi.fn(),
+      onSelectLocation: vi.fn(),
+    } satisfies ComponentProps<typeof NotesListModal>;
+    const { rerender } = render(<NotesListModal {...props} />);
+    const dismiss = screen.getByRole('button', { name: 'Dismiss review status' });
+    dismiss.focus();
+
+    // When: the user dismisses the status and the parent records it
+    fireEvent.click(dismiss);
+    expect(props.onDismissReviewStatus).toHaveBeenCalledOnce();
+    rerender(<NotesListModal {...props} reviewStatusDismissed />);
+
+    // Then: the notes dialog stays open and focus stays inside it
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByText('No notes yet.')).toBeDefined();
   });
 
@@ -111,6 +142,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={notes}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -140,6 +172,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[createLineNote()]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -159,6 +192,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[createLineNote()]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -181,6 +215,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[createLineNote()]}
         onClose={onClose}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -208,6 +243,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={notes}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -242,6 +278,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={notes}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -276,6 +313,7 @@ describe('NotesListModal', () => {
           review={null}
           notes={[createLineNote(), staleNote]}
           onClose={vi.fn()}
+          onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
           canSelectLocation={() => true}
@@ -303,6 +341,7 @@ describe('NotesListModal', () => {
           review={null}
           notes={[createLineNote(), staleNote]}
           onClose={vi.fn()}
+          onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
           canSelectLocation={() => true}
@@ -394,6 +433,7 @@ describe('NotesListModal', () => {
           review={null}
           notes={[createLineNote()]}
           onClose={vi.fn()}
+          onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
           canSelectLocation={() => true}
@@ -443,6 +483,7 @@ describe('NotesListModal', () => {
       const props = {
         review,
         onClose: vi.fn(),
+        onDismissReviewStatus: vi.fn(),
         onDeleteNote,
         onDeleteStaleNotes: vi.fn(),
         canSelectLocation: () => false,
@@ -483,6 +524,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[note]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => true}
@@ -506,6 +548,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[note]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => false}
@@ -526,6 +569,7 @@ describe('NotesListModal', () => {
         review={null}
         notes={[]}
         onClose={vi.fn()}
+        onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
         canSelectLocation={() => false}

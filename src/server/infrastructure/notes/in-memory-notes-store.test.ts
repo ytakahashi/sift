@@ -491,6 +491,121 @@ describe('InMemoryNotesStore reviews', () => {
     },
     anchor: { generation: fileGeneration('blob-1') },
   } as const;
+  const noDiff = { workingFiles: [], stagedFiles: [], generations: new Map() };
+
+  it('hides an approved review only when stale deletion removes its last thread', async () => {
+    // Given: a finished review with two threads and an unrelated note
+    const store = new InMemoryNotesStore();
+    const repoId = 'repo-1';
+    store.connectReviewParticipant(repoId, 'impl');
+    const review = await store.submitReview(repoId, { verdict: 'approve', threads: [] }, [
+      comment,
+      {
+        ...comment,
+        draft: {
+          ...comment.draft,
+          path: 'b.ts',
+          target: { ...comment.draft.target, fileId: 'file-b.ts' },
+        },
+      },
+    ]);
+    await addFileNote(store, repoId, 'c.ts', fileGeneration('blob-1'));
+
+    // When / Then: one thread is removed and the review still has a live thread
+    await expect(
+      store.deleteStale(repoId, {
+        workingFiles: [createFile('b.ts'), createFile('c.ts')],
+        stagedFiles: [],
+        generations: generationsOf([
+          ['b.ts', fileGeneration('blob-1')],
+          ['c.ts', fileGeneration('blob-1')],
+        ]),
+      }),
+    ).resolves.toEqual({ deletedCount: 1, changed: true });
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(review);
+
+    // When / Then: the last thread is removed and the session stays available
+    const current = {
+      workingFiles: [createFile('c.ts')],
+      stagedFiles: [],
+      generations: generationsOf([['c.ts', fileGeneration('blob-1')]]),
+    };
+    await expect(store.deleteStale(repoId, current)).resolves.toEqual({
+      deletedCount: 1,
+      changed: true,
+    });
+    await expect(store.getVisibleReview(repoId)).resolves.toBeUndefined();
+    await expect(
+      store.waitForReview(
+        repoId,
+        { role: 'implementer', participantId: 'impl', knownReviewId: review.reviewId, waitMs: 0 },
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({ review });
+    await expect(store.list(repoId)).resolves.toMatchObject([{ path: 'c.ts' }]);
+
+    // When / Then: an unrelated deletion leaves a new review with no threads visible
+    const next = await store.submitReview(repoId, { verdict: 'approve', threads: [] }, []);
+    await expect(store.deleteStale(repoId, noDiff)).resolves.toEqual({
+      deletedCount: 1,
+      changed: true,
+    });
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(next);
+  });
+
+  it.each(['remove', 'clear'] as const)(
+    'hides a disconnected review when %s removes its last thread',
+    async (operation) => {
+      // Given: the reviewer disconnected while the review had a thread
+      const store = new InMemoryNotesStore();
+      const repoId = 'repo-1';
+      const disconnect = store.connectReviewParticipant(repoId, 'reviewer');
+      store.connectReviewParticipant(repoId, 'impl');
+      const review = await store.submitReview(
+        repoId,
+        { verdict: 'comment', threads: [] },
+        [comment],
+        'reviewer',
+      );
+      expect(disconnect()).toBe(true);
+      const [thread] = await store.list(repoId);
+      await expect(store.getVisibleReview(repoId)).resolves.toMatchObject({ state: 'peer-gone' });
+
+      // When: the user removes that thread
+      if (operation === 'remove') {
+        await store.remove(repoId, thread.id);
+      } else {
+        await store.clear(repoId);
+      }
+
+      // Then: the status is hidden and MCP can still observe the disconnect
+      await expect(store.getVisibleReview(repoId)).resolves.toBeUndefined();
+      await expect(
+        store.waitForReview(
+          repoId,
+          { role: 'implementer', participantId: 'impl', knownReviewId: review.reviewId, waitMs: 0 },
+          new AbortController().signal,
+        ),
+      ).resolves.toMatchObject({ review: { reviewId: review.reviewId, state: 'peer-gone' } });
+    },
+  );
+
+  it('keeps an active review visible when its stale thread is protected', async () => {
+    // Given: an active review is waiting for a response to a stale thread
+    const store = new InMemoryNotesStore();
+    const repoId = 'repo-1';
+    const review = await store.submitReview(repoId, { verdict: 'comment', threads: [] }, [comment]);
+
+    // When: the user deletes stale notes
+    const result = await store.deleteStale(repoId, noDiff);
+
+    // Then: the stale thread stays and the review remains visible
+    expect(result).toEqual({ deletedCount: 0, changed: true });
+    await expect(store.list(repoId)).resolves.toMatchObject([
+      { reviewId: review.reviewId, staleness: { kind: 'stale' } },
+    ]);
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(review);
+  });
 
   it('replaces the waiting review and rejects late responses targeting it', async () => {
     // Given: a review with an open thread is still awaiting a response
@@ -517,7 +632,7 @@ describe('InMemoryNotesStore reviews', () => {
         [],
       ),
     ).rejects.toBeInstanceOf(ReviewConflict);
-    await expect(store.getReview(repoId)).resolves.toEqual(waiting);
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(waiting);
 
     // When: the replacement has no open threads, so even an empty response could advance it
     const next = await store.submitReview(repoId, replacement, []);
@@ -531,7 +646,7 @@ describe('InMemoryNotesStore reviews', () => {
     await expect(
       store.submitResponse(repoId, { reviewId: waiting.reviewId, replies: [] }),
     ).rejects.toBeInstanceOf(ReviewConflict);
-    await expect(store.getReview(repoId)).resolves.toEqual(next);
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(next);
     await expect(store.list(repoId)).resolves.toMatchObject([{ id: thread.id, status: 'open' }]);
     await expect(store.remove(repoId, thread.id)).resolves.toBeUndefined();
     await expect(
@@ -551,11 +666,11 @@ describe('InMemoryNotesStore reviews', () => {
     // Then
     expect(first).toMatchObject({ status: 'fulfilled' });
     expect(second).toMatchObject({ status: 'rejected', reason: expect.any(ReviewConflict) });
-    const session = await store.getReview('repo-1');
+    const session = await store.getVisibleReview('repo-1');
     await expect(store.list('repo-1')).resolves.toMatchObject([
       { reviewId: session?.reviewId, status: 'open', author: { role: 'reviewer' }, replies: [] },
     ]);
-    await expect(store.getReview('repo-2')).resolves.toBeUndefined();
+    await expect(store.getVisibleReview('repo-2')).resolves.toBeUndefined();
     await expect(store.list('repo-2')).resolves.toEqual([]);
   });
 
@@ -585,7 +700,7 @@ describe('InMemoryNotesStore reviews', () => {
     ).rejects.toMatchObject({
       noteIds: [thread.id],
     });
-    await expect(store.getReview('repo-1')).resolves.toEqual(session);
+    await expect(store.getVisibleReview('repo-1')).resolves.toEqual(session);
 
     // When: the implementer replies and the reviewer resolves it
     await store.submitResponse('repo-1', {
@@ -721,7 +836,7 @@ describe('review participant presence', () => {
       observedReviewId: review.reviewId,
     });
     expect(disconnect()).toBe(false);
-    await expect(store.getReview(repoId)).resolves.toMatchObject({ state: 'peer-gone' });
+    await expect(store.getVisibleReview(repoId)).resolves.toMatchObject({ state: 'peer-gone' });
   });
 
   it('returns the observed review ID when the first poll sees a disconnect', async () => {
@@ -762,7 +877,7 @@ describe('review participant presence', () => {
     await expect(
       store.waitForReview(repoId, { ...reviewerPoll, participantId: 'other' }, signal),
     ).rejects.toThrow('already holds this role');
-    await expect(store.getReview(repoId)).resolves.toEqual(review);
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(review);
   });
 
   it('preserves a replacement review when a participant from the old review disconnects', async () => {
@@ -789,7 +904,7 @@ describe('review participant presence', () => {
 
     // Then
     expect(changed).toBe(false);
-    await expect(store.getReview(repoId)).resolves.toEqual(next);
+    await expect(store.getVisibleReview(repoId)).resolves.toEqual(next);
   });
 
   it('keeps a paused review resumable and rejects a role switch after reconnecting', async () => {

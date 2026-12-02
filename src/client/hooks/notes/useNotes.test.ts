@@ -40,14 +40,17 @@ function createGateway(): GatewayMock {
 
 describe('useNotes', () => {
   let gateway: GatewayMock;
+  const dismissals = { has: vi.fn(() => false), add: vi.fn() };
 
   beforeEach(() => {
     gateway = createGateway();
+    dismissals.has.mockReset().mockReturnValue(false);
+    dismissals.add.mockReset();
   });
 
   it('fetches notes on mount', async () => {
     // Given / When: the hook mounts for a repository
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
 
     // Then: the server-side notes are loaded
     await waitFor(() => {
@@ -58,7 +61,7 @@ describe('useNotes', () => {
 
   it('refetches the reconciled list after a successful mutation', async () => {
     // Given: the hook is mounted
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.notes).toHaveLength(1));
     gateway.fetchNotes.mockResolvedValue([createNote('n1'), createNote('created')]);
 
@@ -76,7 +79,7 @@ describe('useNotes', () => {
     // Given: the server rejects the creation (e.g. 422 with a recovery hint)
     const rejection = new NotesActionError('Line 99 is not part of the current diff.', 422);
     gateway.addNote.mockRejectedValue(rejection);
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.notes).toHaveLength(1));
 
     // When / Then: the rejection reaches the caller (the editor displays it)
@@ -94,7 +97,7 @@ describe('useNotes', () => {
   it('records delete failures in the error state and resolves normally', async () => {
     // Given: deletion fails on the server
     gateway.deleteNote.mockRejectedValue(new NotesActionError('boom', 500));
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.notes).toHaveLength(1));
 
     // When: the note is deleted (no editor exists to catch a rejection)
@@ -116,7 +119,7 @@ describe('useNotes', () => {
           release = resolvePromise;
         }),
     );
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.notes).toHaveLength(1));
 
     // When: the deletion starts
@@ -141,7 +144,7 @@ describe('useNotes', () => {
   it('clears the error state when a later refetch succeeds', async () => {
     // Given: the initial fetch fails and the banner shows the error
     gateway.fetchNotes.mockRejectedValueOnce(new NotesActionError('temporarily down', 503));
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.error).toBe('temporarily down'));
 
     // When: a later refetch succeeds (SSE / diff refresh after recovery)
@@ -164,7 +167,7 @@ describe('useNotes', () => {
       // Given: the list holds a live and a stale note, and the server keeps the
       // stale one because it went back to live before the request arrived
       gateway.fetchNotes.mockResolvedValue([createNote('n1'), staleNote]);
-      const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+      const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
       await waitFor(() => expect(result.current.notes).toHaveLength(2));
       gateway.deleteStaleNotes.mockResolvedValue(0);
       gateway.fetchNotes.mockResolvedValue([createNote('n1'), createNote('n2')]);
@@ -184,7 +187,7 @@ describe('useNotes', () => {
       // Given: the server cannot determine the current staleness
       gateway.fetchNotes.mockResolvedValue([staleNote]);
       gateway.deleteStaleNotes.mockRejectedValue(new NotesActionError('git diff failed', 500));
-      const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+      const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
       await waitFor(() => expect(result.current.notes).toHaveLength(1));
 
       // When: the bulk deletion is attempted (no editor to catch a rejection)
@@ -207,7 +210,7 @@ describe('useNotes', () => {
             release = resolvePromise;
           }),
       );
-      const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+      const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
       await waitFor(() => expect(result.current.notes).toHaveLength(1));
 
       // When: the deletion starts
@@ -230,9 +233,30 @@ describe('useNotes', () => {
     });
   });
 
+  it('restores a manually dismissed status after mounting again', async () => {
+    // Given: a disconnected peer ended a review with no notes
+    const review = { reviewId: 'r1', round: 1, verdict: 'comment', state: 'peer-gone' } as const;
+    gateway.fetchReview.mockResolvedValue(review);
+    gateway.fetchNotes.mockResolvedValue([]);
+    const first = renderHook(() => useNotes(gateway, 'my-app', dismissals));
+    await waitFor(() => expect(first.result.current.review).toEqual(review));
+
+    // When: the user dismisses the status and opens the repository again
+    act(() => first.result.current.dismissReviewStatus());
+    expect(first.result.current.reviewStatusDismissed).toBe(true);
+    expect(dismissals.add).toHaveBeenCalledWith('my-app', 'r1');
+    first.unmount();
+    dismissals.has.mockReturnValue(true);
+    const second = renderHook(() => useNotes(gateway, 'my-app', dismissals));
+
+    // Then: the persisted preference hides that same status
+    await waitFor(() => expect(second.result.current.reviewStatusDismissed).toBe(true));
+    expect(dismissals.has).toHaveBeenCalledWith('my-app', 'r1');
+  });
+
   it('refetches on demand (SSE notes-changed / diff refresh)', async () => {
     // Given: the hook is mounted and the server state changes externally
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
     await waitFor(() => expect(result.current.notes).toHaveLength(1));
     gateway.fetchNotes.mockResolvedValue([]);
     const review = { reviewId: 'r1', round: 1, verdict: 'comment', state: 'peer-gone' } as const;
@@ -253,7 +277,7 @@ describe('useNotes', () => {
     gateway.fetchReview.mockRejectedValue(new NotesActionError('Review unavailable', 503));
 
     // When
-    const { result } = renderHook(() => useNotes(gateway, 'my-app'));
+    const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
 
     // Then
     await waitFor(() => expect(result.current.notes).toEqual([createNote('n1')]));

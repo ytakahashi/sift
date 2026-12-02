@@ -4,6 +4,7 @@ import type { NoteReconcileRecord } from '../../../domain/notes/reconcile-notes'
 import { reconcileNotes } from '../../../domain/notes/reconcile-notes';
 import {
   isActiveReview,
+  isFinishedReview,
   isProtectedReviewThread,
   ReviewConflict,
   submitResponse,
@@ -71,6 +72,7 @@ function applyThreadChanges(
 export class InMemoryNotesStore implements NotesStore {
   private readonly records = new Map<RepositoryId, NoteReconcileRecord[]>();
   private readonly reviews = new Map<RepositoryId, ReviewSession>();
+  private readonly hiddenReviewIds = new Map<RepositoryId, string>();
   private readonly participants = new ReviewParticipants();
   private readonly reviewWaiters = new Map<RepositoryId, Set<() => void>>();
 
@@ -112,8 +114,9 @@ export class InMemoryNotesStore implements NotesStore {
     return record.note;
   }
 
-  async getReview(repoId: RepositoryId): Promise<ReviewSession | undefined> {
-    return this.reviews.get(repoId);
+  async getVisibleReview(repoId: RepositoryId): Promise<ReviewSession | undefined> {
+    const review = this.reviews.get(repoId);
+    return review?.reviewId === this.hiddenReviewIds.get(repoId) ? undefined : review;
   }
 
   connectReviewParticipant(repoId: RepositoryId, participantId: string): () => boolean {
@@ -266,22 +269,18 @@ export class InMemoryNotesStore implements NotesStore {
     if (isProtectedReviewThread(note, this.reviews.get(repoId))) {
       throw new ReviewConflict('Threads in a review that can continue cannot be deleted.');
     }
-    this.records.set(
+    this.replaceNotesAfterDeletion(
       repoId,
+      existing,
       existing.filter((record) => record.note.id !== noteId),
     );
   }
 
   async clear(repoId: RepositoryId): Promise<void> {
     const review = this.reviews.get(repoId);
-    const threads = (this.records.get(repoId) ?? []).filter(({ note }) =>
-      isProtectedReviewThread(note, review),
-    );
-    if (threads.length === 0) {
-      this.records.delete(repoId);
-    } else {
-      this.records.set(repoId, threads);
-    }
+    const existing = this.records.get(repoId) ?? [];
+    const retained = existing.filter(({ note }) => isProtectedReviewThread(note, review));
+    this.replaceNotesAfterDeletion(repoId, existing, retained);
   }
 
   async deleteStale(
@@ -315,12 +314,29 @@ export class InMemoryNotesStore implements NotesStore {
       return { deletedCount: 0, changed: result.changed };
     }
 
+    this.replaceNotesAfterDeletion(repoId, existing, retained);
+    return { deletedCount, changed: true };
+  }
+
+  private replaceNotesAfterDeletion(
+    repoId: RepositoryId,
+    existing: readonly NoteReconcileRecord[],
+    retained: NoteReconcileRecord[],
+  ): void {
     if (retained.length === 0) {
-      // Normalize to the same empty state clear() leaves behind.
       this.records.delete(repoId);
     } else {
       this.records.set(repoId, retained);
     }
-    return { deletedCount, changed: true };
+    // Hide the status only when deletion took the last thread. Keep the session
+    // available so MCP participants can still observe its terminal state.
+    const review = this.reviews.get(repoId);
+    if (
+      isFinishedReview(review) &&
+      existing.some(({ note }) => note.reviewId === review.reviewId) &&
+      !retained.some(({ note }) => note.reviewId === review.reviewId)
+    ) {
+      this.hiddenReviewIds.set(repoId, review.reviewId);
+    }
   }
 }

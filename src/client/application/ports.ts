@@ -118,6 +118,11 @@ export interface WorkspaceActions {
   unstageHunk(repoId: RepositoryId, path: string, hunkId: string): Promise<void>;
 }
 
+export interface ReviewStatusDismissals {
+  has(repoId: RepositoryId, reviewId: string): boolean;
+  add(repoId: RepositoryId, reviewId: string): void;
+}
+
 export interface NotesGateway {
   fetchNotes(repoId: RepositoryId): Promise<Note[]>;
   fetchReview(repoId: RepositoryId): Promise<ReviewSession | null>;

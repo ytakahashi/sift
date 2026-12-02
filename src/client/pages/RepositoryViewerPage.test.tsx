@@ -110,6 +110,7 @@ const testDependencies: AppDependencies = {
     stageHunk: vi.fn(async () => {}),
     unstageHunk: vi.fn(async () => {}),
   },
+  reviewStatusDismissals: { has: vi.fn(() => false), add: vi.fn() },
   notesGateway: {
     fetchNotes: vi.fn(async () => []),
     fetchReview: vi.fn(async () => null),
@@ -189,6 +190,8 @@ describe('RepositoryViewerPage interactions', () => {
     vi.mocked(useDiffData).mockImplementation(() => diffState);
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [],
       addNote: vi.fn(),
       updateNote: vi.fn(),
@@ -1033,6 +1036,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: an empty notes list
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [],
       addNote: vi.fn(),
       updateNote: vi.fn(),
@@ -1056,6 +1061,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     const addNote = vi.fn(async () => {});
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [],
       addNote,
       updateNote: vi.fn(),
@@ -1086,6 +1093,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: one note is available
     vi.mocked(useNotes).mockReturnValue({
       review: { reviewId: 'r1', round: 1, verdict: 'comment', state: 'awaiting-review' },
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [
         {
           id: 'n1',
@@ -1146,6 +1155,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     });
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [
         {
           id: 'n1',
@@ -1185,6 +1196,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: the note targets a tracked file that is absent from both panes
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [
         {
           id: 'outside',
@@ -1219,6 +1232,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: one note is available
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [
         {
           id: 'n1',
@@ -1254,6 +1269,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // When: all notes are deleted
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [],
       addNote: vi.fn(),
       updateNote: vi.fn(),
@@ -1277,6 +1294,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: an empty Notes modal with an unfinished draft in repository A
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [],
       addNote: vi.fn(),
       updateNote: vi.fn(),
@@ -1311,6 +1330,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     // Given: one note is available
     vi.mocked(useNotes).mockReturnValue({
       review: null,
+      reviewStatusDismissed: false,
+      dismissReviewStatus: vi.fn(),
       notes: [
         {
           id: 'n1',
@@ -1388,6 +1409,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     function mockNotes(notes: Note[], mutating = false): void {
       vi.mocked(useNotes).mockReturnValue({
         review: null,
+        reviewStatusDismissed: false,
+        dismissReviewStatus: vi.fn(),
         notes,
         addNote: vi.fn(),
         updateNote: vi.fn(),

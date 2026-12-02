@@ -185,6 +185,8 @@ function RepositoryWorkspace({
   const {
     notes,
     review,
+    reviewStatusDismissed,
+    dismissReviewStatus,
     addNote,
     updateNote,
     deleteNote,
@@ -192,7 +194,7 @@ function RepositoryWorkspace({
     refetchNotes,
     mutating: notesMutating,
     error: notesError,
-  } = useNotes(dependencies.notesGateway, repoId);
+  } = useNotes(dependencies.notesGateway, repoId, dependencies.reviewStatusDismissals);
   const { refreshAll } = useRefreshController({ refresh, refetchNotes });
 
   const {
@@ -338,6 +340,8 @@ function RepositoryWorkspace({
           <NotesListModal
             notes={notes}
             review={review}
+            reviewStatusDismissed={reviewStatusDismissed}
+            onDismissReviewStatus={dismissReviewStatus}
             onClose={notesPanel.close}
             onDeleteNote={deleteNote}
             onDeleteStaleNotes={() => void deleteStaleNotes()}

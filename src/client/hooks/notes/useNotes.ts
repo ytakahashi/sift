@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReviewSession } from '../../../domain/notes/review-session';
+import { isFinishedReview, type ReviewSession } from '../../../domain/notes/review-session';
 import type { Note, NoteCreateTarget } from '../../../domain/notes/types';
 import type { RepositoryId } from '../../../domain/repository/repository';
-import type { NotesGateway } from '../../application/ports';
+import type { NotesGateway, ReviewStatusDismissals } from '../../application/ports';
 
 export interface UseNotesResult {
   notes: Note[];
   review: ReviewSession | null;
+  reviewStatusDismissed: boolean;
+  dismissReviewStatus: () => void;
   /**
    * Editor-bound mutations (add/update) reject on failure so the editor can
    * keep the draft and show the server message inline; they never write the
@@ -33,9 +35,16 @@ export interface UseNotesResult {
  * the UI always shows the reconciled result (including staleness changes and
  * re-anchoring that happened server-side during the request).
  */
-export function useNotes(notesGateway: NotesGateway, repoId: RepositoryId): UseNotesResult {
+export function useNotes(
+  notesGateway: NotesGateway,
+  repoId: RepositoryId,
+  reviewStatusDismissals: ReviewStatusDismissals,
+): UseNotesResult {
   const [notes, setNotes] = useState<Note[]>([]);
   const [review, setReview] = useState<ReviewSession | null>(null);
+  const [dismissedReviewIds, setDismissedReviewIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drops out-of-order fetch results (overlapping refetches from SSE bursts).
@@ -54,7 +63,13 @@ export function useNotes(notesGateway: NotesGateway, repoId: RepositoryId): UseN
       setNotes(notesResult.value);
     }
     if (reviewResult.status === 'fulfilled') {
-      setReview(reviewResult.value);
+      const current = reviewResult.value;
+      setReview(current);
+      if (isFinishedReview(current) && reviewStatusDismissals.has(repoId, current.reviewId)) {
+        setDismissedReviewIds((ids) =>
+          ids.has(current.reviewId) ? ids : new Set([...ids, current.reviewId]),
+        );
+      }
     }
     // One endpoint can fail while the other still has a fresh result.
     const failure = [notesResult, reviewResult].find((result) => result.status === 'rejected');
@@ -64,7 +79,14 @@ export function useNotes(notesGateway: NotesGateway, repoId: RepositoryId): UseN
     } else {
       setError(null);
     }
-  }, [notesGateway, repoId]);
+  }, [notesGateway, repoId, reviewStatusDismissals]);
+
+  const dismissReviewStatus = (): void => {
+    if (isFinishedReview(review)) {
+      reviewStatusDismissals.add(repoId, review.reviewId);
+      setDismissedReviewIds((ids) => new Set([...ids, review.reviewId]));
+    }
+  };
 
   // Initial load: synchronizes with the server-side store (an external
   // system); setState only happens after the fetch resolves, not synchronously.
@@ -129,9 +151,8 @@ export function useNotes(notesGateway: NotesGateway, repoId: RepositoryId): UseN
     }
   }, [notesGateway, refetchNotes, repoId]);
 
-  // The server reports how many notes it deleted, but the count is dropped
-  // here: the list is rebuilt from the refetch, never from filtering locally,
-  // because the server may also have re-anchored or re-marked the rest.
+  // Rebuild the list from the server because it may also have re-anchored or
+  // re-marked retained notes while determining which stale notes to delete.
   const deleteStaleNotes = useCallback(async (): Promise<void> => {
     setMutating(true);
     setError(null);
@@ -148,6 +169,8 @@ export function useNotes(notesGateway: NotesGateway, repoId: RepositoryId): UseN
   return {
     notes,
     review,
+    reviewStatusDismissed: isFinishedReview(review) && dismissedReviewIds.has(review.reviewId),
+    dismissReviewStatus,
     addNote,
     updateNote,
     deleteNote,

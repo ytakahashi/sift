@@ -25,6 +25,8 @@ vi.mock('./hooks/notes/useNotes', () => ({
     deleteNote: vi.fn(),
     clearNotes: vi.fn(),
     deleteStaleNotes: vi.fn(),
+    reviewStatusDismissed: false,
+    dismissReviewStatus: vi.fn(),
   })),
 }));
 
@@ -98,6 +100,7 @@ const testDependencies: AppDependencies = {
     stageHunk: vi.fn(async () => {}),
     unstageHunk: vi.fn(async () => {}),
   },
+  reviewStatusDismissals: { has: vi.fn(() => false), add: vi.fn() },
   notesGateway: {
     fetchNotes: vi.fn(async () => []),
     fetchReview: vi.fn(async () => null),

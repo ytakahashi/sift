@@ -7,6 +7,7 @@ import type {
   RepositoryReader,
   RepositoryWriter,
   RepositoryChangeSource,
+  ReviewStatusDismissals,
   WorkspaceActions,
 } from '../application/ports';
 
@@ -19,5 +20,6 @@ export interface AppDependencies {
   repositoryWriter: RepositoryWriter;
   workspaceActions: WorkspaceActions;
   notesGateway: NotesGateway;
+  reviewStatusDismissals: ReviewStatusDismissals;
   repositoryChangeSource: RepositoryChangeSource;
 }

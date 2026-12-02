@@ -9,6 +9,7 @@ import {
 } from '../infrastructure/http/repositoryClient';
 import { httpWorkspaceActions } from '../infrastructure/http/workspaceActionsClient';
 import { detectPlatform } from '../infrastructure/platform/detectPlatform';
+import { createReviewStatusDismissals } from '../infrastructure/platform/reviewStatusDismissals';
 import type { AppDependencies } from './dependencies';
 
 export function createClientDependencies(): AppDependencies {
@@ -21,6 +22,7 @@ export function createClientDependencies(): AppDependencies {
     repositoryWriter: httpRepositoryWriter,
     workspaceActions: httpWorkspaceActions,
     notesGateway: httpNotesGateway,
+    reviewStatusDismissals: createReviewStatusDismissals(() => window.sessionStorage),
     repositoryChangeSource: sseRepositoryChangeSource,
   };
 }

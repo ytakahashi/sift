@@ -503,7 +503,7 @@ export function createNotesRoutes(options: CreateNotesRoutesOptions): Hono<Env> 
   notesRoutes.get('/repositories/:repoId/review', async (c) => {
     try {
       const repository = await resolver.resolveRepository(c.req.param('repoId'));
-      const review = await options.notesStore.getReview(repository.id);
+      const review = await options.notesStore.getVisibleReview(repository.id);
       return c.json({ review: review ?? null });
     } catch (error: unknown) {
       return handleRouteError(c, error);
