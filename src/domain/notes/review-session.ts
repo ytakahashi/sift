@@ -32,6 +32,12 @@ export function isActiveReview(
   return review?.state === 'awaiting-review' || review?.state === 'awaiting-response';
 }
 
+export function isFinishedReview(
+  review: ReviewSession | null | undefined,
+): review is ReviewSession & { state: 'approved' | 'peer-gone' } {
+  return review?.state === 'approved' || review?.state === 'peer-gone';
+}
+
 export type ReviewThreadAction =
   | { noteId: string; action: 'resolve'; body?: string }
   | { noteId: string; action: 'reply'; body: string };
@@ -79,12 +85,7 @@ export function isProtectedReviewThread(
   current: ReviewSession | undefined,
 ): boolean {
   // A paused review can still resume, so its threads must remain available.
-  return (
-    current !== undefined &&
-    note.reviewId === current.reviewId &&
-    current.state !== 'approved' &&
-    current.state !== 'peer-gone'
-  );
+  return current !== undefined && note.reviewId === current.reviewId && !isFinishedReview(current);
 }
 
 function openThreads(

@@ -89,7 +89,7 @@ describe('notesRoutes', () => {
     remove: Mock;
     clear: Mock;
     deleteStale: Mock;
-    getReview: Mock;
+    getVisibleReview: Mock;
     connectReviewParticipant: Mock;
     waitForReview: Mock;
     submitReview: Mock;
@@ -114,7 +114,7 @@ describe('notesRoutes', () => {
       remove: vi.fn().mockResolvedValue(undefined),
       clear: vi.fn().mockResolvedValue(undefined),
       deleteStale: vi.fn().mockResolvedValue({ deletedCount: 0, changed: false }),
-      getReview: vi.fn().mockResolvedValue(undefined),
+      getVisibleReview: vi.fn().mockResolvedValue(undefined),
       connectReviewParticipant: vi.fn(),
       waitForReview: vi.fn(),
       submitReview: vi.fn(),
@@ -369,7 +369,7 @@ describe('notesRoutes', () => {
         verdict: 'request_changes',
       };
       notesStore.submitResponse.mockResolvedValue(session);
-      notesStore.getReview.mockResolvedValue(session);
+      notesStore.getVisibleReview.mockResolvedValue(session);
       const responseBody = {
         reviewId: session.reviewId,
         body: 'Changes made.',
@@ -384,9 +384,22 @@ describe('notesRoutes', () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual(session);
       await expect(snapshot.json()).resolves.toEqual({ review: session });
+      expect(notesStore.getVisibleReview).toHaveBeenCalledExactlyOnceWith('my-repo');
       expect(notesStore.submitResponse).toHaveBeenCalledExactlyOnceWith('my-repo', responseBody);
       expect(getFiles).not.toHaveBeenCalled();
       expect(notifyNotesChanged).toHaveBeenCalledExactlyOnceWith('my-repo');
+    });
+
+    it('returns a null review when there is no visible status', async () => {
+      // Given: the store has no review to display
+      notesStore.getVisibleReview.mockResolvedValue(undefined);
+
+      // When: a client refreshes the status
+      const snapshot = await app.request(reviewUrl);
+
+      // Then: the response clears the status in that client
+      expect(snapshot.status).toBe(200);
+      await expect(snapshot.json()).resolves.toEqual({ review: null });
     });
 
     it('passes an explicit review ID and thread resolutions to the store', async () => {

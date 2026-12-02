@@ -1333,10 +1333,23 @@ button.app-brand-home {
 }
 
 .notes-review-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--border-color);
   color: #8b949e;
   font-size: 0.75rem;
+}
+
+.notes-review-dismiss {
+  min-block-size: 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .note-thread-resolved > summary {

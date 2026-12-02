@@ -55,6 +55,7 @@ const testDependencies: AppDependencies = {
     stageHunk: vi.fn(),
     unstageHunk: vi.fn(),
   },
+  reviewStatusDismissals: { has: vi.fn(() => false), add: vi.fn() },
   notesGateway: {
     fetchNotes: vi.fn(async () => []),
     fetchReview: vi.fn(async () => null),

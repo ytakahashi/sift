@@ -127,7 +127,8 @@ export interface NotesStore {
   remove(repoId: RepositoryId, noteId: string): Promise<void>;
   /** Clears notes except for threads in the current active or paused review. */
   clear(repoId: RepositoryId): Promise<void>;
-  getReview(repoId: RepositoryId): Promise<ReviewSession | undefined>;
+  /** Returns the review for UI display. MCP turn observation uses waitForReview. */
+  getVisibleReview(repoId: RepositoryId): Promise<ReviewSession | undefined>;
   /** Registers a live connection and returns a cleanup that reports a review state change. */
   connectReviewParticipant(repoId: RepositoryId, participantId: string): () => boolean;
   waitForReview(

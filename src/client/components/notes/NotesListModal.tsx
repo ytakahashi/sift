@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactElement } from 'react';
 import {
+  isFinishedReview,
   isProtectedReviewThread,
   type ReviewSession,
   type ReviewState,
@@ -24,6 +25,8 @@ import { useCopyFeedback } from './useCopyFeedback';
 interface NotesListModalProps {
   notes: Note[];
   review: ReviewSession | null;
+  reviewStatusDismissed?: boolean;
+  onDismissReviewStatus: () => void;
   onClose: () => void;
   onDeleteNote: (id: string) => void | Promise<void>;
   /** Deletes stale notes eligible for removal in one request. */
@@ -54,6 +57,8 @@ const REVIEW_VERDICT_LABELS: Record<ReviewVerdict, string> = {
 export function NotesListModal({
   notes,
   review,
+  reviewStatusDismissed = false,
+  onDismissReviewStatus,
   onClose,
   onDeleteNote,
   onDeleteStaleNotes,
@@ -186,10 +191,25 @@ export function NotesListModal({
             &times;
           </button>
         </div>
-        {review && (
-          <div className="notes-review-status" role="status">
-            Review · Round {review.round} · Last verdict: {REVIEW_VERDICT_LABELS[review.verdict]} ·{' '}
-            {REVIEW_STATUS_LABELS[review.state]}
+        {review && !reviewStatusDismissed && (
+          <div className="notes-review-status">
+            <span role="status">
+              Review · Round {review.round} · Last verdict: {REVIEW_VERDICT_LABELS[review.verdict]}{' '}
+              · {REVIEW_STATUS_LABELS[review.state]}
+            </span>
+            {isFinishedReview(review) && (
+              <button
+                className="notes-review-dismiss"
+                type="button"
+                aria-label="Dismiss review status"
+                onClick={() => {
+                  closeButtonRef.current?.focus();
+                  onDismissReviewStatus();
+                }}
+              >
+                Dismiss
+              </button>
+            )}
           </div>
         )}
         <div
