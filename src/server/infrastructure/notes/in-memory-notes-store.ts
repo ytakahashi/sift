@@ -276,6 +276,20 @@ export class InMemoryNotesStore implements NotesStore {
     );
   }
 
+  async removeReviewThreads(repoId: RepositoryId, reviewId: string): Promise<number> {
+    if (isProtectedReviewThread({ reviewId }, this.reviews.get(repoId))) {
+      throw new ReviewConflict('Threads in a review that can continue cannot be deleted.');
+    }
+
+    const existing = this.records.get(repoId) ?? [];
+    const retained = existing.filter(({ note }) => note.reviewId !== reviewId);
+    const deletedCount = existing.length - retained.length;
+    if (deletedCount > 0) {
+      this.replaceNotesAfterDeletion(repoId, existing, retained);
+    }
+    return deletedCount;
+  }
+
   async clear(repoId: RepositoryId): Promise<void> {
     const review = this.reviews.get(repoId);
     const existing = this.records.get(repoId) ?? [];

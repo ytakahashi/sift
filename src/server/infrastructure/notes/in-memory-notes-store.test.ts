@@ -553,7 +553,44 @@ describe('InMemoryNotesStore reviews', () => {
     await expect(store.getVisibleReview(repoId)).resolves.toEqual(next);
   });
 
-  it.each(['remove', 'clear'] as const)(
+  it('deletes live and stale threads from an approved review while retaining user notes', async () => {
+    // Given: two approved threads, one of which has become stale
+    const store = new InMemoryNotesStore();
+    const repoId = 'repo-1';
+    const review = await store.submitReview(repoId, { verdict: 'approve', threads: [] }, [
+      comment,
+      {
+        ...comment,
+        draft: {
+          ...comment.draft,
+          path: 'b.ts',
+          target: { ...comment.draft.target, fileId: 'file-b.ts' },
+        },
+      },
+    ]);
+    const userNoteId = await addFileNote(store, repoId, 'a.ts');
+    await store.reconcile(repoId, {
+      workingFiles: [createFile('a.ts')],
+      stagedFiles: [],
+      generations: generationsOf([['a.ts', fileGeneration('blob-1')]]),
+    });
+    await expect(store.list(repoId)).resolves.toMatchObject([
+      { reviewId: review.reviewId, staleness: { kind: 'live' } },
+      { reviewId: review.reviewId, staleness: { kind: 'stale' } },
+      { id: userNoteId },
+    ]);
+
+    // When: the review's threads are deleted
+    const deletedCount = await store.removeReviewThreads(repoId, review.reviewId);
+
+    // Then: both threads are deleted, the review is hidden, and a retry deletes nothing
+    expect(deletedCount).toBe(2);
+    await expect(store.list(repoId)).resolves.toMatchObject([{ id: userNoteId }]);
+    await expect(store.getVisibleReview(repoId)).resolves.toBeUndefined();
+    await expect(store.removeReviewThreads(repoId, review.reviewId)).resolves.toBe(0);
+  });
+
+  it.each(['remove', 'clear', 'removeReviewThreads'] as const)(
     'hides a disconnected review when %s removes its last thread',
     async (operation) => {
       // Given: the reviewer disconnected while the review had a thread
@@ -574,8 +611,10 @@ describe('InMemoryNotesStore reviews', () => {
       // When: the user removes that thread
       if (operation === 'remove') {
         await store.remove(repoId, thread.id);
-      } else {
+      } else if (operation === 'clear') {
         await store.clear(repoId);
+      } else {
+        await expect(store.removeReviewThreads(repoId, review.reviewId)).resolves.toBe(1);
       }
 
       // Then: the status is hidden and MCP can still observe the disconnect
@@ -683,8 +722,11 @@ describe('InMemoryNotesStore reviews', () => {
     const [thread] = await store.list('repo-1');
     await addFileNote(store, 'repo-1', 'a.ts');
 
-    // When: all three deletion paths are used
+    // When: each deletion path is used
     await expect(store.remove('repo-1', thread.id)).rejects.toBeInstanceOf(ReviewConflict);
+    await expect(store.removeReviewThreads('repo-1', session.reviewId)).rejects.toBeInstanceOf(
+      ReviewConflict,
+    );
     await expect(
       store.deleteStale('repo-1', { workingFiles: [], stagedFiles: [], generations: new Map() }),
     ).resolves.toEqual({ deletedCount: 1, changed: true });
@@ -731,32 +773,44 @@ describe('InMemoryNotesStore reviews', () => {
     await expect(store.list('repo-1')).resolves.toEqual([]);
   });
 
-  it('protects paused threads until a new review replaces the paused review', async () => {
-    // Given: the third review submission pauses before handing over its new threads
-    const store = new InMemoryNotesStore();
-    const repoId = 'repo-1';
-    const review = { verdict: 'comment', threads: [] } as const;
-    const initial = await store.submitReview(repoId, review, []);
-    await store.submitResponse(repoId, { reviewId: initial.reviewId, replies: [] });
-    await store.submitReview(repoId, review, []);
-    await store.submitResponse(repoId, { reviewId: initial.reviewId, replies: [] });
-    await store.submitReview(repoId, review, [comment, comment]);
-    const paused = await store.list(repoId);
-    const current = { workingFiles: [], stagedFiles: [], generations: new Map() };
+  it.each(['deleteStale', 'removeReviewThreads'] as const)(
+    'allows %s to remove paused threads once a new review replaces the paused review',
+    async (operation) => {
+      // Given: the third review submission pauses before handing over its new threads
+      const store = new InMemoryNotesStore();
+      const repoId = 'repo-1';
+      const review = { verdict: 'comment', threads: [] } as const;
+      const initial = await store.submitReview(repoId, review, []);
+      await store.submitResponse(repoId, { reviewId: initial.reviewId, replies: [] });
+      await store.submitReview(repoId, review, []);
+      await store.submitResponse(repoId, { reviewId: initial.reviewId, replies: [] });
+      await store.submitReview(repoId, review, [comment, comment]);
+      const paused = await store.list(repoId);
+      const current = { workingFiles: [], stagedFiles: [], generations: new Map() };
 
-    // When / Then: the current paused review can still resume
-    await expect(store.remove(repoId, paused[0].id)).rejects.toBeInstanceOf(ReviewConflict);
-    await store.clear(repoId);
-    await expect(store.deleteStale(repoId, current)).resolves.toMatchObject({ deletedCount: 0 });
-    await expect(store.list(repoId)).resolves.toMatchObject(paused.map(({ id }) => ({ id })));
+      // When / Then: the current paused review can still resume
+      await expect(store.remove(repoId, paused[0].id)).rejects.toBeInstanceOf(ReviewConflict);
+      await expect(store.removeReviewThreads(repoId, initial.reviewId)).rejects.toBeInstanceOf(
+        ReviewConflict,
+      );
+      await store.clear(repoId);
+      await expect(store.deleteStale(repoId, current)).resolves.toMatchObject({ deletedCount: 0 });
+      await expect(store.list(repoId)).resolves.toMatchObject(paused.map(({ id }) => ({ id })));
 
-    // When: the reviewer starts a new review
-    const next = await store.submitReview(repoId, review, [comment]);
+      // When: the reviewer starts a new review
+      const next = await store.submitReview(repoId, review, [comment]);
 
-    // Then: stale deletion removes only threads belonging to the replaced review
-    await expect(store.deleteStale(repoId, current)).resolves.toMatchObject({ deletedCount: 2 });
-    await expect(store.list(repoId)).resolves.toMatchObject([{ reviewId: next.reviewId }]);
-  });
+      // Then: deleting the earlier review leaves the current review's threads intact
+      if (operation === 'deleteStale') {
+        await expect(store.deleteStale(repoId, current)).resolves.toMatchObject({
+          deletedCount: 2,
+        });
+      } else {
+        await expect(store.removeReviewThreads(repoId, initial.reviewId)).resolves.toBe(2);
+      }
+      await expect(store.list(repoId)).resolves.toMatchObject([{ reviewId: next.reviewId }]);
+    },
+  );
 });
 
 describe('review participant presence', () => {
