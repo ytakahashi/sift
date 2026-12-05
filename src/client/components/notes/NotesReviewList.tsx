@@ -55,47 +55,56 @@ export function NotesReviewList({
     const isCurrent = group === currentGroup;
     const reviewLabel = isCurrent ? 'Review' : 'Earlier review';
     const start = group ? formatReviewStart(group.firstCreatedAt, now) : undefined;
+    const response = status?.lastResponse;
     return (
-      <li key={group?.reviewId ?? status?.reviewId} className="notes-review-status">
-        <div>
-          {status ? (
-            <span role="status">
-              Review · Round {status.round} · Last verdict: {REVIEW_VERDICT_LABELS[status.verdict]}{' '}
-              · {REVIEW_STATUS_LABELS[status.state]}
-            </span>
-          ) : (
-            <span>
-              {reviewLabel} · {start}
-            </span>
-          )}
-          {group && (
-            <span className="notes-review-thread-count">
-              {' · '}
-              {group.threadCount} {group.threadCount === 1 ? 'thread' : 'threads'}
-            </span>
-          )}
+      <li key={group?.reviewId ?? status?.reviewId}>
+        <div className="notes-review-status">
+          <div>
+            {status ? (
+              <span role="status">
+                Review · Round {status.round} · Last verdict:{' '}
+                {REVIEW_VERDICT_LABELS[status.verdict]} · {REVIEW_STATUS_LABELS[status.state]}
+              </span>
+            ) : (
+              <span>
+                {reviewLabel} · {start}
+              </span>
+            )}
+            {group && (
+              <span className="notes-review-thread-count">
+                {' · '}
+                {group.threadCount} {group.threadCount === 1 ? 'thread' : 'threads'}
+              </span>
+            )}
+          </div>
+          <div className="notes-review-actions">
+            {isFinishedReview(status) && (
+              <button
+                className="notes-review-dismiss"
+                type="button"
+                aria-label="Dismiss review status"
+                onClick={onDismissStatus}
+              >
+                Dismiss
+              </button>
+            )}
+            {group && (
+              <NoteDeleteButton
+                note={group}
+                review={review}
+                ariaLabel={`Delete notes from ${reviewLabel.toLowerCase()} at ${start}`}
+                onClick={() => onDeleteReview(group.reviewId)}
+                disabled={mutationDisabled}
+              />
+            )}
+          </div>
         </div>
-        <div className="notes-review-actions">
-          {isFinishedReview(status) && (
-            <button
-              className="notes-review-dismiss"
-              type="button"
-              aria-label="Dismiss review status"
-              onClick={onDismissStatus}
-            >
-              Dismiss
-            </button>
-          )}
-          {group && (
-            <NoteDeleteButton
-              note={group}
-              review={review}
-              ariaLabel={`Delete notes from ${reviewLabel.toLowerCase()} at ${start}`}
-              onClick={() => onDeleteReview(group.reviewId)}
-              disabled={mutationDisabled}
-            />
-          )}
-        </div>
+        {response?.body?.trim() && (
+          <div className="notes-review-response">
+            <h2 className="notes-review-response-heading">Response · Round {response.round}</h2>
+            <p className="notes-review-response-body">{response.body}</p>
+          </div>
+        )}
       </li>
     );
   };
