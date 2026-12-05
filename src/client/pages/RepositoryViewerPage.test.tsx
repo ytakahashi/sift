@@ -1396,7 +1396,8 @@ describe('RepositoryViewerPage Notes Interactions', () => {
     vi.useRealTimers();
   });
 
-  describe('bulk stale deletion', () => {
+  describe('bulk notes deletion', () => {
+    const deleteReviewNotes = vi.fn(async () => {});
     const liveNote: Note = {
       id: 'live',
       kind: 'line',
@@ -1428,7 +1429,7 @@ describe('RepositoryViewerPage Notes Interactions', () => {
         deleteNote: vi.fn(),
         clearNotes,
         deleteStaleNotes,
-        deleteReviewNotes: vi.fn(),
+        deleteReviewNotes,
         refetchNotes: vi.fn(async () => {}),
         mutating,
         error: null,
@@ -1452,6 +1453,27 @@ describe('RepositoryViewerPage Notes Interactions', () => {
 
       // Then: the page delegates to the hook, which owns the request and refetch
       expect(deleteStaleNotes).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the selected review ID to the notes hook', async () => {
+      // Given: the notes modal contains a thread from an earlier review
+      mockNotes([{ ...liveNote, reviewId: 'earlier' }, staleNote]);
+      const user = userEvent.setup();
+      render(<Page />);
+      await user.click(screen.getByRole('button', { name: 'View Notes (2)' }));
+
+      // When: the review deletion is confirmed
+      await user.click(
+        screen.getByRole('button', { name: /^Delete notes from earlier review at / }),
+      );
+      await user.click(
+        within(screen.getByRole('dialog', { name: 'Delete Review Notes' })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+
+      // Then: the page delegates deletion of that review to the hook
+      expect(deleteReviewNotes).toHaveBeenCalledExactlyOnceWith('earlier');
     });
 
     it('disables the notes deletions while a mutation is in flight', async () => {

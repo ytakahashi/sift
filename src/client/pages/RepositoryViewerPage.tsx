@@ -191,6 +191,7 @@ function RepositoryWorkspace({
     updateNote,
     deleteNote,
     deleteStaleNotes,
+    deleteReviewNotes,
     refetchNotes,
     mutating: notesMutating,
     error: notesError,
@@ -345,6 +346,7 @@ function RepositoryWorkspace({
             onClose={notesPanel.close}
             onDeleteNote={deleteNote}
             onDeleteStaleNotes={() => void deleteStaleNotes()}
+            onDeleteReviewNotes={deleteReviewNotes}
             canSelectLocation={(note) =>
               findDiffFileForNote(workingFiles, stagedFiles, note) !== null
             }

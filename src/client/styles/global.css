@@ -1332,19 +1332,43 @@ button.app-brand-home {
   }
 }
 
+.notes-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .notes-review-status {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 1rem;
+  min-block-size: 2rem;
+  padding: 0.25rem 0;
   border-bottom: 1px solid var(--border-color);
   color: #8b949e;
   font-size: 0.75rem;
 }
 
-.notes-review-dismiss {
+.notes-review-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  max-inline-size: 50%;
+}
+
+.notes-review-actions button {
   min-block-size: 24px;
+}
+
+.notes-review-thread-count {
+  white-space: nowrap;
+}
+
+.notes-review-dismiss {
   border: 0;
   background: transparent;
   color: inherit;

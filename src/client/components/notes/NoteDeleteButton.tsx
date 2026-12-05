@@ -4,10 +4,11 @@ import type { Note } from '../../../domain/notes/types';
 import { NoteActionButton } from './NoteActionButton';
 
 interface NoteDeleteButtonProps {
-  note: Note;
+  note: Pick<Note, 'reviewId'>;
   review?: ReviewSession | null;
   onClick: () => void;
   disabled?: boolean;
+  ariaLabel?: string;
 }
 
 const REVIEW_PROTECTION_REASON = 'Protected by the current review.';
@@ -17,6 +18,7 @@ export function NoteDeleteButton({
   review,
   onClick,
   disabled,
+  ariaLabel,
 }: NoteDeleteButtonProps): ReactElement {
   const descriptionId = useId();
   const protectedByReview = isProtectedReviewThread(note, review ?? undefined);
@@ -27,6 +29,7 @@ export function NoteDeleteButton({
       onClick={onClick}
       variant="danger"
       disabled={disabled || protectedByReview}
+      aria-label={ariaLabel}
       aria-describedby={protectedByReview ? descriptionId : undefined}
       title={protectedByReview ? REVIEW_PROTECTION_REASON : undefined}
     />

@@ -1,11 +1,5 @@
-import { useId, useRef, useState, type ReactElement } from 'react';
-import {
-  isFinishedReview,
-  isProtectedReviewThread,
-  type ReviewSession,
-  type ReviewState,
-  type ReviewVerdict,
-} from '../../../domain/notes/review-session';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { isProtectedReviewThread, type ReviewSession } from '../../../domain/notes/review-session';
 import type { Note } from '../../../domain/notes/types';
 import {
   describeNoteStaleReason,
@@ -13,12 +7,15 @@ import {
   formatNotesForClipboard,
 } from '../../../domain/notes/format';
 import { isLiveNote } from '../../../domain/notes/note-staleness';
+import { groupNotesByReview } from '../../presentation/notes/review-note-groups';
 import { ModalDialog } from '../modal/ModalDialog';
 import { CopyFeedbackTooltip } from './CopyFeedbackTooltip';
+import { DeleteReviewNotesConfirmModal } from './DeleteReviewNotesConfirmModal';
 import { DeleteStaleNotesConfirmModal } from './DeleteStaleNotesConfirmModal';
 import { FileNoteCreateForm } from './FileNoteCreateForm';
 import { NoteActionButton } from './NoteActionButton';
 import { NoteDeleteButton } from './NoteDeleteButton';
+import { NotesReviewList } from './NotesReviewList';
 import { NoteThread } from './NoteThread';
 import { useCopyFeedback } from './useCopyFeedback';
 
@@ -31,28 +28,17 @@ interface NotesListModalProps {
   onDeleteNote: (id: string) => void | Promise<void>;
   /** Deletes stale notes eligible for removal in one request. */
   onDeleteStaleNotes: () => void;
+  onDeleteReviewNotes: (reviewId: string) => void | Promise<void>;
   /** Jumps to the note's file/pane in the main diff pane. */
   onSelectLocation: (note: Note) => void;
   /** Whether the note currently has a destination in the main diff pane. */
   canSelectLocation: (note: Note) => boolean;
   onAddNote: (path: string, body: string) => Promise<void>;
-  /** Disables both deletions while another notes mutation is in flight. */
+  /** Disables deletion while another notes mutation is in flight. */
   mutationDisabled?: boolean;
 }
 
-const REVIEW_STATUS_LABELS: Record<ReviewState, string> = {
-  'awaiting-response': 'Awaiting response',
-  'awaiting-review': 'Awaiting review',
-  approved: 'Complete',
-  'needs-user': 'Needs user input',
-  'peer-gone': 'Peer disconnected',
-};
-
-const REVIEW_VERDICT_LABELS: Record<ReviewVerdict, string> = {
-  request_changes: 'Changes requested',
-  comment: 'Comment',
-  approve: 'Approved',
-};
+type DeleteConfirmation = { kind: 'stale' } | { kind: 'review'; reviewId: string };
 
 export function NotesListModal({
   notes,
@@ -62,13 +48,14 @@ export function NotesListModal({
   onClose,
   onDeleteNote,
   onDeleteStaleNotes,
+  onDeleteReviewNotes,
   onSelectLocation,
   canSelectLocation,
   onAddNote,
   mutationDisabled = false,
 }: NotesListModalProps): ReactElement {
   const { copied, copy } = useCopyFeedback();
-  const [confirmingDeleteStale, setConfirmingDeleteStale] = useState(false);
+  const [confirmation, setConfirmation] = useState<DeleteConfirmation | null>(null);
   // Focus the close button rather than the note form so opening the list does
   // not drop the reader straight into typing.
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -79,10 +66,29 @@ export function NotesListModal({
     (note) => !isProtectedReviewThread(note, review ?? undefined),
   ).length;
   const protectedStaleCount = staleNotes.length - deletableStaleCount;
+  const reviewGroups = groupNotesByReview(notes);
+  const reviewToDelete =
+    confirmation?.kind === 'review'
+      ? reviewGroups.find(({ reviewId }) => reviewId === confirmation.reviewId)
+      : undefined;
+
   // Notes or review state can change while the confirmation is open.
-  if (confirmingDeleteStale && deletableStaleCount === 0) {
-    setConfirmingDeleteStale(false);
+  if (
+    (confirmation?.kind === 'stale' && deletableStaleCount === 0) ||
+    (confirmation?.kind === 'review' &&
+      (!reviewToDelete || isProtectedReviewThread(reviewToDelete, review ?? undefined)))
+  ) {
+    setConfirmation(null);
   }
+
+  useEffect(() => {
+    // Closing the confirmation can restore focus to a button that a later
+    // notes refresh removes. Keep focus in the list when either update drops it.
+    if (!confirmation && document.activeElement === document.body) {
+      closeButtonRef.current?.focus();
+    }
+  }, [confirmation, notes]);
+
   // Lead with the count that represents outstanding work. The stale count is
   // spelled out rather than folded into the total, so the header cannot be
   // read as "you still have this many things to look at".
@@ -191,27 +197,6 @@ export function NotesListModal({
             &times;
           </button>
         </div>
-        {review && !reviewStatusDismissed && (
-          <div className="notes-review-status">
-            <span role="status">
-              Review · Round {review.round} · Last verdict: {REVIEW_VERDICT_LABELS[review.verdict]}{' '}
-              · {REVIEW_STATUS_LABELS[review.state]}
-            </span>
-            {isFinishedReview(review) && (
-              <button
-                className="notes-review-dismiss"
-                type="button"
-                aria-label="Dismiss review status"
-                onClick={() => {
-                  closeButtonRef.current?.focus();
-                  onDismissReviewStatus();
-                }}
-              >
-                Dismiss
-              </button>
-            )}
-          </div>
-        )}
         <div
           className="scroll-area"
           data-testid="notes-modal-scroll-area"
@@ -225,6 +210,17 @@ export function NotesListModal({
             gap: '1rem',
           }}
         >
+          <NotesReviewList
+            groups={reviewGroups}
+            review={review}
+            statusDismissed={reviewStatusDismissed}
+            mutationDisabled={mutationDisabled}
+            onDismissStatus={() => {
+              closeButtonRef.current?.focus();
+              onDismissReviewStatus();
+            }}
+            onDeleteReview={(reviewId) => setConfirmation({ kind: 'review', reviewId })}
+          />
           <FileNoteCreateForm disabled={mutationDisabled} onSave={onAddNote} />
           {notes.length === 0 && (
             <div style={{ color: '#8b949e', fontSize: '0.85rem', textAlign: 'center' }}>
@@ -255,7 +251,7 @@ export function NotesListModal({
                 {deletableStaleCount > 0 && (
                   <NoteActionButton
                     label="Delete stale notes"
-                    onClick={() => setConfirmingDeleteStale(true)}
+                    onClick={() => setConfirmation({ kind: 'stale' })}
                     variant="danger"
                     disabled={mutationDisabled}
                   />
@@ -288,14 +284,25 @@ export function NotesListModal({
         </div>
       </ModalDialog>
       {/* A sibling after the list dialog, so it stacks on top of it (see ModalDialog). */}
-      {confirmingDeleteStale && (
+      {confirmation?.kind === 'stale' && (
         <DeleteStaleNotesConfirmModal
           staleCount={deletableStaleCount}
           disabled={mutationDisabled}
-          onCancel={() => setConfirmingDeleteStale(false)}
+          onCancel={() => setConfirmation(null)}
           onConfirm={() => {
-            setConfirmingDeleteStale(false);
+            setConfirmation(null);
             onDeleteStaleNotes();
+          }}
+        />
+      )}
+      {reviewToDelete && (
+        <DeleteReviewNotesConfirmModal
+          threadCount={reviewToDelete.threadCount}
+          disabled={mutationDisabled}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => {
+            setConfirmation(null);
+            void onDeleteReviewNotes(reviewToDelete.reviewId);
           }}
         />
       )}
