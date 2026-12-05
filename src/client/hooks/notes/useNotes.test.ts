@@ -24,6 +24,7 @@ interface GatewayMock extends NotesGateway {
   deleteNote: Mock<NotesGateway['deleteNote']>;
   clearNotes: Mock<NotesGateway['clearNotes']>;
   deleteStaleNotes: Mock<NotesGateway['deleteStaleNotes']>;
+  deleteReviewNotes: Mock<NotesGateway['deleteReviewNotes']>;
 }
 
 function createGateway(): GatewayMock {
@@ -35,6 +36,7 @@ function createGateway(): GatewayMock {
     deleteNote: vi.fn(async () => {}),
     clearNotes: vi.fn(async () => {}),
     deleteStaleNotes: vi.fn(async () => 0),
+    deleteReviewNotes: vi.fn(async () => 0),
   };
 }
 
@@ -200,11 +202,55 @@ describe('useNotes', () => {
       expect(result.current.notes).toEqual([staleNote]);
       expect(result.current.mutating).toBe(false);
     });
+  });
 
-    it('exposes mutating=true while the bulk deletion is in flight', async () => {
+  describe('deleteReviewNotes', () => {
+    it('refreshes notes and review status even when the server deletes zero threads', async () => {
+      // Given: the view still shows a review and its thread after another tab removed them
+      const review = { reviewId: 'r1', round: 1, verdict: 'approve', state: 'approved' } as const;
+      const thread = { ...createNote('n2'), reviewId: review.reviewId };
+      gateway.fetchNotes.mockResolvedValueOnce([createNote('n1'), thread]);
+      gateway.fetchReview.mockResolvedValueOnce(review);
+      const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
+      await waitFor(() => expect(result.current.review).toEqual(review));
+
+      // When: the user deletes the same review's threads
+      await act(async () => {
+        await result.current.deleteReviewNotes(review.reviewId);
+      });
+
+      // Then: the view reflects the server state after the no-op
+      expect(gateway.deleteReviewNotes).toHaveBeenCalledExactlyOnceWith('my-app', review.reviewId);
+      expect(result.current.notes).toEqual([createNote('n1')]);
+      expect(result.current.review).toBeNull();
+    });
+
+    it('reports deletion failures and keeps the current notes', async () => {
+      // Given: the server rejects deletion of a protected review
+      const thread = { ...createNote('n1'), reviewId: 'r1' };
+      gateway.fetchNotes.mockResolvedValue([thread]);
+      gateway.deleteReviewNotes.mockRejectedValue(new NotesActionError('Review is protected', 409));
+      const { result } = renderHook(() => useNotes(gateway, 'my-app', dismissals));
+      await waitFor(() => expect(result.current.notes).toEqual([thread]));
+
+      // When: the user attempts to delete the review's threads
+      await act(async () => {
+        await result.current.deleteReviewNotes('r1');
+      });
+
+      // Then: the error is available to the page and the thread remains
+      expect(result.current.error).toBe('Review is protected');
+      expect(result.current.notes).toEqual([thread]);
+      expect(result.current.mutating).toBe(false);
+    });
+  });
+
+  it.each(['deleteStaleNotes', 'deleteReviewNotes'] as const)(
+    'exposes mutating=true while %s is in flight',
+    async (operation) => {
       // Given: a bulk deletion that resolves only when released
       let release: (deletedCount: number) => void = () => {};
-      gateway.deleteStaleNotes.mockImplementation(
+      gateway[operation].mockImplementation(
         () =>
           new Promise<number>((resolvePromise) => {
             release = resolvePromise;
@@ -216,7 +262,10 @@ describe('useNotes', () => {
       // When: the deletion starts
       let pending: Promise<void> = Promise.resolve();
       act(() => {
-        pending = result.current.deleteStaleNotes();
+        pending =
+          operation === 'deleteStaleNotes'
+            ? result.current.deleteStaleNotes()
+            : result.current.deleteReviewNotes('r1');
       });
 
       // Then: both the per-note and the bulk delete actions can be disabled
@@ -230,8 +279,8 @@ describe('useNotes', () => {
 
       // Then: the flag resets
       expect(result.current.mutating).toBe(false);
-    });
-  });
+    },
+  );
 
   it('restores a manually dismissed status after mounting again', async () => {
     // Given: a disconnected peer ended a review with no notes

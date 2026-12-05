@@ -16,15 +16,16 @@ async function requireOk(res: Response, fallback: string): Promise<Response> {
   return res;
 }
 
-/**
- * Reads `deletedCount` out of the delete-stale response. Unlike the note
- * payloads, a wrong value here surfaces in no rendering that would expose it,
- * so the field is checked at the boundary instead of being asserted.
- */
-function readDeletedCount(body: unknown): number {
-  const count = (body as { deletedCount?: unknown } | null)?.deletedCount;
+async function deleteNotesWithCount(url: string, scope: 'stale' | 'review'): Promise<number> {
+  const res = await requireOk(
+    await fetch(url, { method: 'DELETE' }),
+    `Failed to delete ${scope} notes`,
+  );
+  const body = (await res.json().catch(() => null)) as { deletedCount?: unknown } | null;
+  const count = body?.deletedCount;
+  // The UI never renders the count, so validate it here to surface malformed responses.
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
-    throw new NotesActionError('Invalid delete stale notes response', 200);
+    throw new NotesActionError(`Invalid delete ${scope} notes response`, res.status);
   }
   return count;
 }
@@ -81,10 +82,11 @@ export const httpNotesGateway: NotesGateway = {
   },
 
   async deleteStaleNotes(repoId: RepositoryId): Promise<number> {
-    const res = await requireOk(
-      await fetch(`${notesUrl(repoId)}?staleness=stale`, { method: 'DELETE' }),
-      'Failed to delete stale notes',
-    );
-    return readDeletedCount((await res.json().catch(() => null)) as unknown);
+    return deleteNotesWithCount(`${notesUrl(repoId)}?staleness=stale`, 'stale');
+  },
+
+  async deleteReviewNotes(repoId: RepositoryId, reviewId: string): Promise<number> {
+    const query = new URLSearchParams({ reviewId });
+    return deleteNotesWithCount(`${notesUrl(repoId)}?${query}`, 'review');
   },
 };
