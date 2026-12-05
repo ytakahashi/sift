@@ -87,6 +87,7 @@ describe('notesRoutes', () => {
     add: Mock;
     updateBody: Mock;
     remove: Mock;
+    removeReviewThreads: Mock;
     clear: Mock;
     deleteStale: Mock;
     getVisibleReview: Mock;
@@ -112,6 +113,7 @@ describe('notesRoutes', () => {
       add: vi.fn().mockResolvedValue(createStoredNote('created')),
       updateBody: vi.fn().mockResolvedValue(createStoredNote('updated')),
       remove: vi.fn().mockResolvedValue(undefined),
+      removeReviewThreads: vi.fn().mockResolvedValue(0),
       clear: vi.fn().mockResolvedValue(undefined),
       deleteStale: vi.fn().mockResolvedValue({ deletedCount: 0, changed: false }),
       getVisibleReview: vi.fn().mockResolvedValue(undefined),
@@ -1473,16 +1475,56 @@ describe('notesRoutes', () => {
       expect(notifyNotesChanged).not.toHaveBeenCalled();
     });
 
+    it.each([0, 2])(
+      'returns %i deleted review threads and notifies only on deletion',
+      async (deletedCount) => {
+        // Given: the review has this many threads left to delete
+        notesStore.removeReviewThreads.mockResolvedValue(deletedCount);
+
+        // When: the review's threads are deleted
+        const response = await deleteNotes('?reviewId=review-1');
+
+        // Then: only the review deletion runs, without loading Git state
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual({ deletedCount });
+        expect(notesStore.removeReviewThreads).toHaveBeenCalledExactlyOnceWith(
+          'my-repo',
+          'review-1',
+        );
+        expect(notesStore.clear).not.toHaveBeenCalled();
+        expect(notesStore.deleteStale).not.toHaveBeenCalled();
+        expect(notesStore.reconcile).not.toHaveBeenCalled();
+        expect(getFiles).not.toHaveBeenCalled();
+        expect(getWorktreeGenerations).not.toHaveBeenCalled();
+        expect(notifyNotesChanged.mock.calls).toEqual(deletedCount > 0 ? [['my-repo']] : []);
+      },
+    );
+
+    it('returns a conflict when the requested review can continue', async () => {
+      // Given: the store protects the requested review
+      notesStore.removeReviewThreads.mockRejectedValue(new ReviewConflict('Review can continue.'));
+
+      // When: the review's threads are deleted
+      const response = await deleteNotes('?reviewId=review-1');
+
+      // Then: the conflict is returned without a notification
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({ code: 'REVIEW_CONFLICT' });
+      expect(notifyNotesChanged).not.toHaveBeenCalled();
+    });
+
     it.each([
-      ['an empty value', '?staleness='],
+      ['an empty staleness value', '?staleness='],
       ['an unknown value', '?staleness=live'],
       ['a valueless name', '?stale'],
       ['a repeated parameter', '?staleness=stale&staleness=stale'],
       ['an extra parameter', '?staleness=stale&force=1'],
       ['an unknown name', '?force=1'],
-    ])('rejects %s instead of clearing every note', async (_label, query) => {
-      // When: the collection is deleted with a query that is not an exact
-      // staleness=stale
+      ['an empty review ID', '?reviewId='],
+      ['a repeated review ID', '?reviewId=review-1&reviewId=review-2'],
+      ['combined deletion scopes', '?reviewId=review-1&staleness=stale'],
+    ])('rejects %s without deleting notes', async (_label, query) => {
+      // When: the collection is deleted with an invalid query
       const response = await deleteNotes(query);
 
       // Then: the typo is a request error, never the more destructive clear-all
@@ -1493,6 +1535,7 @@ describe('notesRoutes', () => {
       });
       expect(notesStore.clear).not.toHaveBeenCalled();
       expect(notesStore.deleteStale).not.toHaveBeenCalled();
+      expect(notesStore.removeReviewThreads).not.toHaveBeenCalled();
       expect(getFiles).not.toHaveBeenCalled();
       expect(notifyNotesChanged).not.toHaveBeenCalled();
     });

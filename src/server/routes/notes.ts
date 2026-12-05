@@ -141,25 +141,28 @@ function readCreateTarget(body: Record<string, unknown>): NoteCreateTarget {
   throw new NoteRequestValidationError('Note target kind must be "line" or "file".');
 }
 
-type NotesDeleteScope = 'all' | 'stale';
+type NotesDeleteScope = { kind: 'all' } | { kind: 'stale' } | { kind: 'review'; reviewId: string };
 
 /**
- * The collection DELETE takes either no query at all (clear all) or exactly
- * `staleness=stale`. Anything else — empty value, unknown name or value,
- * repeated or extra parameters — is rejected instead of falling back to the
- * clear-all, so a typo cannot turn into the more destructive operation.
- * Parsed off the raw URL because Hono's query() collapses repeated names.
+ * Only an empty query can clear all notes. Parse the raw URL to preserve
+ * duplicate parameters, which Hono's query() would collapse.
  */
 function readNotesDeleteScope(url: string): NotesDeleteScope {
   const entries = [...new URL(url).searchParams];
   if (entries.length === 0) {
-    return 'all';
+    return { kind: 'all' };
   }
-  if (entries.length === 1 && entries[0][0] === 'staleness' && entries[0][1] === 'stale') {
-    return 'stale';
+  if (entries.length === 1) {
+    const [[name, value]] = entries;
+    if (name === 'staleness' && value === 'stale') {
+      return { kind: 'stale' };
+    }
+    if (name === 'reviewId' && value !== '') {
+      return { kind: 'review', reviewId: value };
+    }
   }
   throw new NoteRequestValidationError(
-    'Deleting notes accepts no query parameters (clear all) or exactly "staleness=stale".',
+    'Deleting notes accepts no query parameters (clear all), "staleness=stale", or a non-empty "reviewId".',
   );
 }
 
@@ -479,7 +482,7 @@ export function createNotesRoutes(options: CreateNotesRoutesOptions): Hono<Env> 
     try {
       const scope = readNotesDeleteScope(c.req.url);
 
-      if (scope === 'stale') {
+      if (scope.kind === 'stale') {
         // Judging and deleting have to share one state, so the store reconciles
         // as part of the deletion instead of the route reconciling first.
         const context = await loadRepoNotesContext(c);
@@ -490,8 +493,18 @@ export function createNotesRoutes(options: CreateNotesRoutesOptions): Hono<Env> 
         return c.json({ deletedCount: result.deletedCount });
       }
 
-      // Clearing all eligible notes does not depend on their staleness.
       const repository = await resolver.resolveRepository(c.req.param('repoId') as string);
+      if (scope.kind === 'review') {
+        const deletedCount = await options.notesStore.removeReviewThreads(
+          repository.id,
+          scope.reviewId,
+        );
+        if (deletedCount > 0) {
+          options.notifyNotesChanged(repository.id);
+        }
+        return c.json({ deletedCount });
+      }
+
       await options.notesStore.clear(repository.id);
       options.notifyNotesChanged(repository.id);
       return c.body(null, 204);

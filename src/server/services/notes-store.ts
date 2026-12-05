@@ -125,6 +125,11 @@ export interface NotesStore {
   ): Promise<AnchoredNote>;
   updateBody(repoId: RepositoryId, noteId: string, body: string): Promise<AnchoredNote>;
   remove(repoId: RepositoryId, noteId: string): Promise<void>;
+  /**
+   * Removes all threads of the review and returns the number deleted.
+   * Throws ReviewConflict if the review can continue.
+   */
+  removeReviewThreads(repoId: RepositoryId, reviewId: string): Promise<number>;
   /** Clears notes except for threads in the current active or paused review. */
   clear(repoId: RepositoryId): Promise<void>;
   /** Returns the review for UI display. MCP turn observation uses waitForReview. */
