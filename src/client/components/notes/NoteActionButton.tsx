@@ -4,7 +4,7 @@ type Variant = 'link' | 'muted' | 'danger';
 
 interface NoteActionButtonProps extends Pick<
   ComponentProps<'button'>,
-  'aria-describedby' | 'title'
+  'aria-label' | 'aria-describedby' | 'title'
 > {
   label: string;
   onClick: () => void;
@@ -30,6 +30,7 @@ export function NoteActionButton({
   return (
     <button
       {...description}
+      type="button"
       disabled={disabled}
       onClick={onClick}
       style={{

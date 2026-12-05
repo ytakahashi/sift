@@ -36,6 +36,7 @@ function createFileNote(overrides?: Partial<FileNote>): FileNote {
 describe('NotesListModal', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     Object.defineProperty(navigator, 'clipboard', {
       value: originalClipboard,
       writable: true,
@@ -56,6 +57,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -83,6 +85,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => false}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -106,6 +109,7 @@ describe('NotesListModal', () => {
       onDismissReviewStatus: vi.fn(),
       onDeleteNote: vi.fn(),
       onDeleteStaleNotes: vi.fn(),
+      onDeleteReviewNotes: vi.fn(),
       canSelectLocation: () => false,
       onAddNote: vi.fn(),
       onSelectLocation: vi.fn(),
@@ -123,6 +127,203 @@ describe('NotesListModal', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByText('No notes yet.')).toBeDefined();
+  });
+
+  describe('review deletion', () => {
+    const review = {
+      reviewId: 'current',
+      round: 2,
+      verdict: 'approve',
+      state: 'approved',
+    } as const;
+    const currentThread = createFileNote({ id: 'current-note', reviewId: review.reviewId });
+
+    function modalProps(
+      overrides: Partial<ComponentProps<typeof NotesListModal>> = {},
+    ): ComponentProps<typeof NotesListModal> {
+      return {
+        review,
+        notes: [currentThread],
+        onClose: vi.fn(),
+        onDismissReviewStatus: vi.fn(),
+        onDeleteNote: vi.fn(),
+        onDeleteStaleNotes: vi.fn(),
+        onDeleteReviewNotes: vi.fn(),
+        canSelectLocation: () => false,
+        onAddNote: vi.fn(),
+        onSelectLocation: vi.fn(),
+        ...overrides,
+      } satisfies ComponentProps<typeof NotesListModal>;
+    }
+
+    function reviewDeleteButton(): HTMLButtonElement {
+      return screen.getByRole('button', { name: /^Delete notes from review at / });
+    }
+
+    it('lists the current review first and orders earlier reviews by their first thread', () => {
+      // Given: the notes arrive out of order, with a mix of live, stale, resolved and user notes
+      vi.setSystemTime(new Date(2026, 11, 5, 18, 0));
+      const notes = [
+        createLineNote({
+          reviewId: 'first',
+          createdAt: new Date(2026, 11, 5, 16, 0).getTime(),
+          status: 'resolved',
+        }),
+        createFileNote({ id: 'user' }),
+        createFileNote({
+          id: 'second-note',
+          reviewId: 'second',
+          createdAt: new Date(2026, 11, 5, 14, 32).getTime(),
+        }),
+        currentThread,
+        createFileNote({
+          id: 'first-note',
+          reviewId: 'first',
+          createdAt: new Date(2026, 11, 4, 13, 15).getTime(),
+          staleness: { kind: 'stale', reason: 'file-out-of-diff' },
+        }),
+      ];
+
+      // When: the notes modal opens
+      render(<NotesListModal {...modalProps({ notes })} />);
+
+      // Then: each row counts all of its threads and earlier reviews use local dates and times
+      const rows = within(screen.getByRole('list', { name: 'Reviews' })).getAllByRole('listitem');
+      expect(rows).toHaveLength(3);
+      expect(rows[0].textContent).toContain(
+        'Review · Round 2 · Last verdict: Approved · Complete · 1 thread',
+      );
+      expect(rows[1].textContent).toContain('Earlier review · 14:32 · 1 thread');
+      expect(rows[2].textContent).toContain('Earlier review · 12/04 13:15 · 2 threads');
+    });
+
+    it('keeps the review row and its delete action after dismissing the status', () => {
+      // Given: the finished review still has a thread
+      vi.setSystemTime(new Date(2026, 11, 5, 18, 0));
+      const props = modalProps({
+        notes: [{ ...currentThread, createdAt: new Date(2026, 11, 5, 14, 32).getTime() }],
+      });
+      const { rerender } = render(<NotesListModal {...props} />);
+
+      // When: dismissal is applied
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss review status' }));
+      rerender(<NotesListModal {...props} reviewStatusDismissed />);
+
+      // Then: the status is hidden while the row remains actionable
+      expect(props.onDismissReviewStatus).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('listitem').textContent).toContain('Review · 14:32 · 1 thread');
+      expect(reviewDeleteButton().disabled).toBe(false);
+    });
+
+    it('deletes only the selected earlier review after confirmation', () => {
+      // Given: the list contains a current review and an earlier one with two threads
+      const props = modalProps({
+        notes: [
+          currentThread,
+          createFileNote({ id: 'old-file', reviewId: 'earlier' }),
+          createLineNote({ id: 'old-line', reviewId: 'earlier' }),
+        ],
+      });
+      const { rerender } = render(<NotesListModal {...props} />);
+      const trigger = screen.getByRole('button', { name: /^Delete notes from earlier review at / });
+      trigger.focus();
+
+      // When: the user opens the confirmation and cancels with Escape
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: 'Delete Review Notes' });
+      expect(within(dialog).getByText('Delete 2 notes from this review?')).toBeDefined();
+      expect(
+        within(dialog).getByText(
+          'Live, stale, and resolved threads in this review will all be deleted.',
+        ),
+      ).toBeDefined();
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+      fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+
+      // Then: focus returns to the triggering row and no request is sent
+      expect(screen.queryByRole('dialog', { name: 'Delete Review Notes' })).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      expect(props.onDeleteReviewNotes).not.toHaveBeenCalled();
+
+      // When / Then: accepting a new confirmation submits that review ID
+      fireEvent.click(trigger);
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Delete Review Notes' })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+      expect(props.onDeleteReviewNotes).toHaveBeenCalledExactlyOnceWith('earlier');
+      expect(props.onDeleteNote).not.toHaveBeenCalled();
+      expect(props.onDeleteStaleNotes).not.toHaveBeenCalled();
+
+      // When: the notes refresh removes the focused trigger after confirmation closes
+      expect(document.activeElement).toBe(trigger);
+      rerender(<NotesListModal {...props} notes={[currentThread]} />);
+
+      // Then: focus stays in the notes dialog
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    });
+
+    it.each(['awaiting-review', 'awaiting-response', 'needs-user'] as const)(
+      'closes confirmation and explains protection when the review becomes %s',
+      (state) => {
+        // Given: a deletable review with an open confirmation
+        const props = modalProps();
+        const { rerender } = render(<NotesListModal {...props} />);
+        reviewDeleteButton().focus();
+        fireEvent.click(reviewDeleteButton());
+        expect(screen.getByText('Delete 1 note from this review?')).toBeDefined();
+
+        // When: the review becomes protected
+        rerender(<NotesListModal {...props} review={{ ...review, state }} />);
+
+        // Then: the confirmation closes and the row explains why deletion is disabled
+        expect(screen.queryByRole('dialog', { name: 'Delete Review Notes' })).toBeNull();
+        expect(reviewDeleteButton().disabled).toBe(true);
+        expect(
+          screen.getByRole('button', {
+            name: /^Delete notes from review at /,
+            description: 'Protected by the current review.',
+          }),
+        ).toBe(reviewDeleteButton());
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+        expect(props.onDeleteReviewNotes).not.toHaveBeenCalled();
+      },
+    );
+
+    it('blocks confirmation during a mutation and closes it if the threads disappear', () => {
+      // Given: a disconnected review still has an open thread and is eligible for deletion
+      const props = modalProps({
+        review: { ...review, state: 'peer-gone' },
+        notes: [{ ...currentThread, status: 'open' }],
+      });
+      const { rerender } = render(<NotesListModal {...props} />);
+      reviewDeleteButton().focus();
+      fireEvent.click(reviewDeleteButton());
+
+      // When: a mutation starts while confirmation is open
+      rerender(<NotesListModal {...props} mutationDisabled />);
+
+      // Then: confirmation is disabled and the user can still cancel
+      const dialog = within(screen.getByRole('dialog', { name: 'Delete Review Notes' }));
+      expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete' }).disabled).toBe(true);
+      expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(
+        false,
+      );
+
+      // When: another update removes the review and its last thread
+      rerender(
+        <NotesListModal {...props} review={null} notes={[createFileNote({ id: 'user' })]} />,
+      );
+
+      // Then: the confirmation and review row disappear and the notes list stays open
+      expect(screen.queryByRole('dialog', { name: 'Delete Review Notes' })).toBeNull();
+      expect(screen.queryByRole('list', { name: 'Reviews' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Your Notes (1)' })).toBeDefined();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+      expect(props.onDeleteReviewNotes).not.toHaveBeenCalled();
+    });
   });
 
   it('groups stale notes under their own heading, after the notes that still apply', () => {
@@ -145,6 +346,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -175,6 +377,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -195,6 +398,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -218,6 +422,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -246,6 +451,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -281,6 +487,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -316,6 +523,7 @@ describe('NotesListModal', () => {
           onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
+          onDeleteReviewNotes={vi.fn()}
           canSelectLocation={() => true}
           onAddNote={vi.fn(async () => {})}
           onSelectLocation={vi.fn()}
@@ -344,6 +552,7 @@ describe('NotesListModal', () => {
           onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
+          onDeleteReviewNotes={vi.fn()}
           canSelectLocation={() => true}
           onAddNote={vi.fn(async () => {})}
           onSelectLocation={vi.fn()}
@@ -436,6 +645,7 @@ describe('NotesListModal', () => {
           onDismissReviewStatus={vi.fn()}
           onDeleteNote={vi.fn()}
           onDeleteStaleNotes={vi.fn()}
+          onDeleteReviewNotes={vi.fn()}
           canSelectLocation={() => true}
           onAddNote={vi.fn(async () => {})}
           onSelectLocation={vi.fn()}
@@ -486,6 +696,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus: vi.fn(),
         onDeleteNote,
         onDeleteStaleNotes: vi.fn(),
+        onDeleteReviewNotes: vi.fn(),
         canSelectLocation: () => false,
         onAddNote: vi.fn(async () => {}),
         onSelectLocation: vi.fn(),
@@ -527,6 +738,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => true}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={onSelectLocation}
@@ -551,6 +763,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => false}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
@@ -572,6 +785,7 @@ describe('NotesListModal', () => {
         onDismissReviewStatus={vi.fn()}
         onDeleteNote={vi.fn()}
         onDeleteStaleNotes={vi.fn()}
+        onDeleteReviewNotes={vi.fn()}
         canSelectLocation={() => false}
         onAddNote={vi.fn(async () => {})}
         onSelectLocation={vi.fn()}
