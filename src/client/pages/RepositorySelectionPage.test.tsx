@@ -64,6 +64,7 @@ const testDependencies: AppDependencies = {
     deleteNote: vi.fn(async () => {}),
     clearNotes: vi.fn(async () => {}),
     deleteStaleNotes: vi.fn(async () => 0),
+    deleteReviewNotes: vi.fn(async () => 0),
   },
   repositoryChangeSource: {
     subscribe: vi.fn(() => ({ unsubscribe: vi.fn() })),

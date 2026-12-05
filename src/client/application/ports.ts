@@ -137,6 +137,8 @@ export interface NotesGateway {
    * last displayed; zero is a normal success.
    */
   deleteStaleNotes(repoId: RepositoryId): Promise<number>;
+  /** Deletes the specified review's threads and resolves with how many were removed. */
+  deleteReviewNotes(repoId: RepositoryId, reviewId: string): Promise<number>;
 }
 
 export interface RepositoryChangeSubscription {

@@ -145,6 +145,37 @@ describe('httpNotesGateway', () => {
     });
   });
 
+  it('encodes the review ID as a single query parameter and returns the deleted count', async () => {
+    // Given: the server removed the requested review's threads
+    const fetchMock = stubFetchOk({ deletedCount: 2 });
+
+    // When: the ID includes characters with special meaning in a query
+    const deletedCount = await httpNotesGateway.deleteReviewNotes(
+      'my app',
+      'review+1&staleness=stale',
+    );
+
+    // Then: the request still selects a single review
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/repositories/my%20app/notes?reviewId=review%2B1%26staleness%3Dstale',
+      { method: 'DELETE' },
+    );
+    expect(deletedCount).toBe(2);
+  });
+
+  it('preserves the server message and status for a protected review', async () => {
+    // Given: the review can still continue
+    const message = 'Threads in a review that can continue cannot be deleted.';
+    stubFetchError(409, message);
+
+    // When / Then: review deletion reports the conflict to the caller
+    await expect(httpNotesGateway.deleteReviewNotes('my-app', 'r1')).rejects.toMatchObject({
+      name: 'NotesActionError',
+      message,
+      statusCode: 409,
+    });
+  });
+
   it.each([
     ['a missing count', {}],
     ['a non-numeric count', { deletedCount: '3' }],
@@ -157,6 +188,9 @@ describe('httpNotesGateway', () => {
 
     // When / Then: the boundary refuses it rather than passing a bogus count on
     await expect(httpNotesGateway.deleteStaleNotes('my-app')).rejects.toBeInstanceOf(
+      NotesActionError,
+    );
+    await expect(httpNotesGateway.deleteReviewNotes('my-app', 'r1')).rejects.toBeInstanceOf(
       NotesActionError,
     );
   });

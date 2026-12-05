@@ -23,6 +23,7 @@ export interface UseNotesResult {
   deleteNote: (noteId: string) => Promise<void>;
   clearNotes: () => Promise<void>;
   deleteStaleNotes: () => Promise<void>;
+  deleteReviewNotes: (reviewId: string) => Promise<void>;
   /** Re-reads reconciled notes and the current review after SSE and diff refresh. */
   refetchNotes: () => Promise<void>;
   mutating: boolean;
@@ -151,20 +152,33 @@ export function useNotes(
     }
   }, [notesGateway, refetchNotes, repoId]);
 
-  // Rebuild the list from the server because it may also have re-anchored or
-  // re-marked retained notes while determining which stale notes to delete.
-  const deleteStaleNotes = useCallback(async (): Promise<void> => {
-    setMutating(true);
-    setError(null);
-    try {
-      await notesGateway.deleteStaleNotes(repoId);
-      await refetchNotes();
-    } catch (deleteError: unknown) {
-      setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
-    } finally {
-      setMutating(false);
-    }
-  }, [notesGateway, refetchNotes, repoId]);
+  const deleteBulkNotes = useCallback(
+    async (request: () => Promise<number>): Promise<void> => {
+      setMutating(true);
+      setError(null);
+      try {
+        await request();
+        // The server may re-anchor retained notes, update their staleness, or hide
+        // a finished review whose last thread was removed.
+        await refetchNotes();
+      } catch (deleteError: unknown) {
+        setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
+      } finally {
+        setMutating(false);
+      }
+    },
+    [refetchNotes],
+  );
+
+  const deleteStaleNotes = useCallback(
+    () => deleteBulkNotes(() => notesGateway.deleteStaleNotes(repoId)),
+    [deleteBulkNotes, notesGateway, repoId],
+  );
+
+  const deleteReviewNotes = useCallback(
+    (reviewId: string) => deleteBulkNotes(() => notesGateway.deleteReviewNotes(repoId, reviewId)),
+    [deleteBulkNotes, notesGateway, repoId],
+  );
 
   return {
     notes,
@@ -176,6 +190,7 @@ export function useNotes(
     deleteNote,
     clearNotes,
     deleteStaleNotes,
+    deleteReviewNotes,
     refetchNotes,
     mutating,
     error,
