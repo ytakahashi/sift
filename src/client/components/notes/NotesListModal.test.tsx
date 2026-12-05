@@ -70,7 +70,9 @@ describe('NotesListModal', () => {
     expect(screen.queryByText('src/file.ts#L10')).toBeNull();
   });
 
-  it('shows the current review above the notes even when the review has no threads', () => {
+  it('shows the latest response under the status even when the review has no threads', () => {
+    const responseBody = 'Updated the tests.\n\nVerified the build.';
+
     // Given / When
     render(
       <NotesListModal
@@ -79,6 +81,7 @@ describe('NotesListModal', () => {
           round: 2,
           verdict: 'request_changes',
           state: 'awaiting-response',
+          lastResponse: { round: 1, body: responseBody },
         }}
         notes={[]}
         onClose={vi.fn()}
@@ -93,9 +96,14 @@ describe('NotesListModal', () => {
     );
 
     // Then
-    expect(screen.getByRole('status').textContent).toBe(
+    const scrollArea = within(screen.getByTestId('notes-modal-scroll-area'));
+    const status = scrollArea.getByRole('status');
+    expect(status.textContent).toBe(
       'Review · Round 2 · Last verdict: Changes requested · Awaiting response',
     );
+    const heading = scrollArea.getByRole('heading', { name: 'Response · Round 1' });
+    expect(status.closest('.notes-review-status')?.nextElementSibling).toBe(heading.parentElement);
+    expect(heading.nextElementSibling?.textContent).toBe(responseBody);
     expect(screen.queryByRole('button', { name: 'Dismiss review status' })).toBeNull();
     expect(screen.getByText('No notes yet.')).toBeDefined();
   });
@@ -103,7 +111,13 @@ describe('NotesListModal', () => {
   it('dismisses a finished review status and returns focus to the close button', () => {
     // Given: a completed review with no notes
     const props = {
-      review: { reviewId: 'r1', round: 1, verdict: 'approve', state: 'approved' },
+      review: {
+        reviewId: 'r1',
+        round: 2,
+        verdict: 'approve',
+        state: 'approved',
+        lastResponse: { round: 1, body: 'Updated the tests.' },
+      },
       notes: [],
       onClose: vi.fn(),
       onDismissReviewStatus: vi.fn(),
@@ -115,6 +129,8 @@ describe('NotesListModal', () => {
       onSelectLocation: vi.fn(),
     } satisfies ComponentProps<typeof NotesListModal>;
     const { rerender } = render(<NotesListModal {...props} />);
+    expect(screen.getByRole('heading', { name: 'Response · Round 1' })).toBeDefined();
+    expect(screen.getByText('Updated the tests.')).toBeDefined();
     const dismiss = screen.getByRole('button', { name: 'Dismiss review status' });
     dismiss.focus();
 
@@ -125,6 +141,8 @@ describe('NotesListModal', () => {
 
     // Then: the notes dialog stays open and focus stays inside it
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Response · Round 1' })).toBeNull();
+    expect(screen.queryByText('Updated the tests.')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByText('No notes yet.')).toBeDefined();
   });
@@ -159,6 +177,22 @@ describe('NotesListModal', () => {
     function reviewDeleteButton(): HTMLButtonElement {
       return screen.getByRole('button', { name: /^Delete notes from review at / });
     }
+
+    it.each([undefined, '', ' \t\n '])(
+      'omits the response heading when the response body is %j',
+      (body) => {
+        // Given / When: the current review has no visible response text
+        render(
+          <NotesListModal
+            {...modalProps({ review: { ...review, lastResponse: { round: 1, body } } })}
+          />,
+        );
+
+        // Then: the review status is still visible
+        expect(screen.getByRole('status')).toBeDefined();
+        expect(screen.queryByRole('heading', { name: 'Response · Round 1' })).toBeNull();
+      },
+    );
 
     it('lists the current review first and orders earlier reviews by their first thread', () => {
       // Given: the notes arrive out of order, with a mix of live, stale, resolved and user notes
@@ -198,9 +232,10 @@ describe('NotesListModal', () => {
     });
 
     it('keeps the review row and its delete action after dismissing the status', () => {
-      // Given: the finished review still has a thread
+      // Given: the approved review still has a thread and a response from the previous round
       vi.setSystemTime(new Date(2026, 11, 5, 18, 0));
       const props = modalProps({
+        review: { ...review, lastResponse: { round: 1, body: 'Updated the tests.' } },
         notes: [{ ...currentThread, createdAt: new Date(2026, 11, 5, 14, 32).getTime() }],
       });
       const { rerender } = render(<NotesListModal {...props} />);
@@ -212,6 +247,7 @@ describe('NotesListModal', () => {
       // Then: the status is hidden while the row remains actionable
       expect(props.onDismissReviewStatus).toHaveBeenCalledOnce();
       expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Response · Round 1' })).toBeNull();
       expect(screen.getByRole('listitem').textContent).toContain('Review · 14:32 · 1 thread');
       expect(reviewDeleteButton().disabled).toBe(false);
     });
@@ -295,10 +331,15 @@ describe('NotesListModal', () => {
     it('blocks confirmation during a mutation and closes it if the threads disappear', () => {
       // Given: a disconnected review still has an open thread and is eligible for deletion
       const props = modalProps({
-        review: { ...review, state: 'peer-gone' },
+        review: {
+          ...review,
+          state: 'peer-gone',
+          lastResponse: { round: 1, body: 'Updated the tests.' },
+        },
         notes: [{ ...currentThread, status: 'open' }],
       });
       const { rerender } = render(<NotesListModal {...props} />);
+      expect(screen.getByRole('heading', { name: 'Response · Round 1' })).toBeDefined();
       reviewDeleteButton().focus();
       fireEvent.click(reviewDeleteButton());
 
@@ -320,6 +361,8 @@ describe('NotesListModal', () => {
       // Then: the confirmation and review row disappear and the notes list stays open
       expect(screen.queryByRole('dialog', { name: 'Delete Review Notes' })).toBeNull();
       expect(screen.queryByRole('list', { name: 'Reviews' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Response · Round 1' })).toBeNull();
+      expect(screen.queryByText('Updated the tests.')).toBeNull();
       expect(screen.getByRole('dialog', { name: 'Your Notes (1)' })).toBeDefined();
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
       expect(props.onDeleteReviewNotes).not.toHaveBeenCalled();
