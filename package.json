@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@clack/prompts": "1.8.1",
-    "@hono/node-server": "2.1.9",
+    "@hono/node-server": "2.1.10",
     "@modelcontextprotocol/server": "2.4.0",
     "chokidar": "6.0.0",
     "commander": "15.0.0",
@@ -54,7 +54,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.0",
     "unified": "11.0.5",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "vitest": "5.0.5"
   },
   "devEngines": {
