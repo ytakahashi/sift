@@ -170,8 +170,8 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       '@hono/node-server':
-        specifier: 2.1.10
-        version: 2.1.10(hono@4.13.16)
+        specifier: 2.1.11
+        version: 2.1.11(hono@4.13.26)
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
@@ -182,8 +182,8 @@ importers:
         specifier: 15.0.0
         version: 15.0.0
       hono:
-        specifier: 4.13.16
-        version: 4.13.16
+        specifier: 4.13.26
+        version: 4.13.26
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -193,7 +193,7 @@ importers:
         version: 10.0.1(eslint@10.13.0(jiti@2.7.0)(supports-color@7.2.0))
       '@hono/vite-dev-server':
         specifier: 0.26.1
-        version: 0.26.1(hono@4.13.16)
+        version: 0.26.1(hono@4.13.26)
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
@@ -702,8 +702,8 @@ packages:
     peerDependencies:
       hono: ^4
 
-  '@hono/node-server@2.1.10':
-    resolution: {integrity: sha512-rEdjdRArcFWSAAy5K4NBbo4rXfJTnuAOxyHuGqnCSQVdpWh/DWN9H/7nIoqiteZxPL2t21PLYi8cSte+wxS4aw==}
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
@@ -1846,8 +1846,8 @@ packages:
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
 
-  hono@4.13.16:
-    resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -3615,18 +3615,18 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 1.8.0
 
-  '@hono/node-server@1.19.17(hono@4.13.16)':
+  '@hono/node-server@1.19.17(hono@4.13.26)':
     dependencies:
-      hono: 4.13.16
+      hono: 4.13.26
 
-  '@hono/node-server@2.1.10(hono@4.13.16)':
+  '@hono/node-server@2.1.11(hono@4.13.26)':
     dependencies:
-      hono: 4.13.16
+      hono: 4.13.26
 
-  '@hono/vite-dev-server@0.26.1(hono@4.13.16)':
+  '@hono/vite-dev-server@0.26.1(hono@4.13.26)':
     dependencies:
-      '@hono/node-server': 1.19.17(hono@4.13.16)
-      hono: 4.13.16
+      '@hono/node-server': 1.19.17(hono@4.13.26)
+      hono: 4.13.26
       minimatch: 9.0.9
 
   '@humanfs/core@0.19.2':
@@ -4899,7 +4899,7 @@ snapshots:
     dependencies:
       hermes-estree: 0.25.1
 
-  hono@4.13.16: {}
+  hono@4.13.26: {}
 
   hookified@1.15.1: {}
 
